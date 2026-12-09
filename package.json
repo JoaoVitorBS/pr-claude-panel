@@ -1,0 +1,340 @@
+{
+  "name": "pr-claude-panel",
+  "displayName": "PR Panel for Claude Code",
+  "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
+  "version": "1.0.0",
+  "publisher": "joaovitorbs",
+  "author": {
+    "name": "João Vitor Siqueira",
+    "url": "https://github.com/JoaoVitorBS"
+  },
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0d1117",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JoaoVitorBS/pr-claude-panel.git"
+  },
+  "homepage": "https://github.com/JoaoVitorBS/pr-claude-panel#readme",
+  "bugs": {
+    "url": "https://github.com/JoaoVitorBS/pr-claude-panel/issues"
+  },
+  "keywords": [
+    "github",
+    "pull request",
+    "code review",
+    "claude",
+    "claude code",
+    "ai",
+    "pr",
+    "merge",
+    "pt-br"
+  ],
+  "categories": [
+    "SCM Providers",
+    "AI",
+    "Other"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionDependencies": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "prClaude.openDashboard",
+        "title": "Abrir o painel de PRs",
+        "category": "PR com Claude",
+        "icon": "$(layout-sidebar-right)"
+      },
+      {
+        "command": "prClaude.review",
+        "title": "Revisar com Claude",
+        "category": "PR com Claude",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "prClaude.reviewInTerminal",
+        "title": "Revisar com Claude no terminal (na pasta do repositório)",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.summarize",
+        "title": "Resumir a PR com Claude",
+        "category": "PR com Claude",
+        "icon": "$(note)"
+      },
+      {
+        "command": "prClaude.diagnoseCi",
+        "title": "Diagnosticar o CI com Claude",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.ask",
+        "title": "Perguntar ao Claude sobre esta PR…",
+        "category": "PR com Claude",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "prClaude.gitflow",
+        "title": "Ajustar ao Git Flow com Claude",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.copyPrompt",
+        "title": "Copiar o comando de review",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.refreshCounter",
+        "title": "Atualizar o contador de reviews",
+        "category": "PR com Claude"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "prClaude.menu",
+        "label": "Claude",
+        "icon": "$(sparkle)"
+      }
+    ],
+    "menus": {
+      "view/item/context": [
+        {
+          "command": "prClaude.review",
+          "when": "view == pr:github && viewItem =~ /^pullrequest/",
+          "group": "inline@0"
+        },
+        {
+          "submenu": "prClaude.menu",
+          "when": "view == pr:github && viewItem =~ /^pullrequest/",
+          "group": "0_claude@0"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "prClaude.openDashboard",
+          "when": "view == pr:github",
+          "group": "navigation@0"
+        },
+        {
+          "command": "prClaude.review",
+          "when": "view == prStatus:github || view == github:activePullRequest",
+          "group": "navigation@90"
+        },
+        {
+          "submenu": "prClaude.menu",
+          "when": "view == prStatus:github || view == github:activePullRequest",
+          "group": "navigation@91"
+        }
+      ],
+      "prClaude.menu": [
+        {
+          "command": "prClaude.review",
+          "group": "1_review@1"
+        },
+        {
+          "command": "prClaude.reviewInTerminal",
+          "group": "1_review@2"
+        },
+        {
+          "command": "prClaude.summarize",
+          "group": "2_understand@1"
+        },
+        {
+          "command": "prClaude.diagnoseCi",
+          "group": "2_understand@2"
+        },
+        {
+          "command": "prClaude.ask",
+          "group": "2_understand@3"
+        },
+        {
+          "command": "prClaude.gitflow",
+          "group": "3_flow@1"
+        },
+        {
+          "command": "prClaude.copyPrompt",
+          "group": "4_copy@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PR com Claude",
+      "properties": {
+        "prClaude.reviewPrompts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "*": "/code-review ${url}"
+          },
+          "markdownDescription": "Comando de review por repositório (nome do repo, sem o dono); `*` vale para os demais. Variáveis: `${url}`, `${number}`, `${title}`, `${owner}`, `${repo}`, `${author}`, `${path}`."
+        },
+        "prClaude.summaryPrompt": {
+          "type": "string",
+          "default": "Resuma a PR ${url} para eu decidir como revisar: o que muda, onde está o risco e por qual arquivo começar. Use gh pr view e gh pr diff; não comente nada na PR.",
+          "markdownDescription": "Pedido enviado por **Resumir a PR**. Mesmas variáveis de `reviewPrompts`."
+        },
+        "prClaude.ciPrompt": {
+          "type": "string",
+          "default": "O CI da PR ${url} falhou. Use gh pr checks e gh run view --log-failed para achar a causa e diga como corrigir; não altere nada ainda.",
+          "markdownDescription": "Pedido enviado por **Diagnosticar o CI**. Mesmas variáveis de `reviewPrompts`."
+        },
+        "prClaude.gitflowPrompt": {
+          "type": "string",
+          "default": "/gitflow ${url}",
+          "markdownDescription": "Comando enviado por **Ajustar ao Git Flow com Claude**. Mesmas variáveis de `reviewPrompts`."
+        },
+        "prClaude.statusBarOwner": {
+          "type": "string",
+          "default": "",
+          "description": "Dono (usuário ou organização) contado no item da barra de status. Vazio conta as PRs esperando sua review em qualquer lugar."
+        },
+        "prClaude.claudeExecutable": {
+          "type": "string",
+          "default": "claude",
+          "description": "Executável do Claude Code usado pelo modo terminal."
+        },
+        "prClaude.sections": {
+          "type": "array",
+          "default": [
+            {
+              "id": "review",
+              "title": "Esperando minha review",
+              "query": "review-requested:@me"
+            },
+            {
+              "id": "mine",
+              "title": "Minhas",
+              "query": "author:@me"
+            },
+            {
+              "id": "mentions",
+              "title": "Me mencionam ou me atribuíram",
+              "query": "mentions:@me || assignee:@me"
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "query"
+            ]
+          },
+          "markdownDescription": "Fontes do painel: cada item vira uma seção. `query` é uma busca do GitHub (sem `is:pr is:open`); `||` soma buscas."
+        },
+        "prClaude.checkoutPrompt": {
+          "type": "string",
+          "default": "Faça checkout da PR ${url} num worktree irmão do repositório local (git worktree add), sem mexer na branch atual, e me diga o caminho.",
+          "markdownDescription": "Pedido do botão **Checkout**."
+        },
+        "prClaude.conflictPrompt": {
+          "type": "string",
+          "default": "A PR ${url} está com conflito com a base (${base}). Mostre quais arquivos conflitam e proponha a resolução, sem dar push.",
+          "markdownDescription": "Pedido do botão **Resolver conflito**."
+        },
+        "prClaude.extraContext": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Texto acrescentado a todo pedido ao Claude (regras, tom, restrições). Aceita `${url}`, `${repo}`, `${number}`, `${title}`, `${author}`, `${base}`, `${head}`."
+        },
+        "prClaude.claudeTarget": {
+          "type": "string",
+          "enum": [
+            "chat",
+            "panel",
+            "terminal"
+          ],
+          "default": "chat",
+          "enumDescriptions": [
+            "Chat dentro do painel de PRs",
+            "Painel do Claude Code",
+            "Terminal na pasta do repositório"
+          ],
+          "description": "Onde as ações do Claude do painel de PRs abrem. Comandos da árvore de PRs usam o painel do Claude Code quando o valor é chat."
+        },
+        "prClaude.claudeConfirm": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mostrar o pedido para editar antes de enviar ao Claude (no painel de PRs)."
+        },
+        "prClaude.appearance": {
+          "type": "object",
+          "default": {
+            "theme": "auto",
+            "fontFamily": "",
+            "monoFamily": "",
+            "fontSize": 14,
+            "density": "comfortable",
+            "accent": ""
+          },
+          "description": "Aparência do painel de PRs: tema (auto, dark, light — paleta do GitHub), fonte, fonte de código, tamanho, densidade e cor de destaque."
+        },
+        "prClaude.mergeMethod": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "squash",
+            "rebase"
+          ],
+          "default": "merge",
+          "description": "Método de merge sugerido no painel."
+        },
+        "prClaude.refreshMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 120,
+          "description": "Intervalo de atualização da lista do painel."
+        },
+        "prClaude.chatModel": {
+          "type": "string",
+          "default": "",
+          "description": "Modelo do chat do painel (opus, sonnet, haiku ou o nome completo). Vazio usa o padrão do seu Claude Code."
+        },
+        "prClaude.chatPermissionMode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "acceptEdits",
+            "plan",
+            "auto"
+          ],
+          "default": "default",
+          "enumDescriptions": [
+            "Pergunta no painel antes de cada ferramenta que precisa de permissão",
+            "Aceita edições de arquivo sem perguntar",
+            "Só planeja, não altera nada",
+            "Modo automático do Claude Code"
+          ],
+          "description": "Modo de permissão do chat do painel. Suas regras de permissão do Claude Code continuam valendo."
+        },
+        "prClaude.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mostrar na barra de status quantas PRs esperam a sua review."
+        }
+      }
+    }
+  }
+}

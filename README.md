@@ -1,0 +1,59 @@
+# PR Panel for Claude Code
+
+GitHub pull requests in a GitHub-style panel inside VS Code, with **Claude Code built in**. Review, chat with Claude about the PR, read checks and diffs, comment on lines, approve, request changes and merge — all with **your own** GitHub CLI login and **your own** Claude Code account. No bot, no shared key.
+
+> The interface is in Brazilian Portuguese (pt-BR).
+
+![Conversa, caixa de merge e chat do Claude](images/chat.png)
+
+**Requirements:** [GitHub CLI](https://cli.github.com) logged in (`gh auth login`) and [Claude Code](https://claude.com/claude-code) installed and logged in.
+
+---
+
+## Português
+
+Painel de pull requests do GitHub dentro do VS Code, no layout e nas cores do próprio GitHub, com o **Claude Code integrado**. Tudo sai pela **sua** conta: as ações do GitHub pelo `gh`, as do Claude pela sua conta do Claude Code.
+
+### Abrir
+
+- `PR com Claude: Abrir o painel de PRs` na paleta de comandos;
+- o contador de PRs esperando a sua review na barra de status;
+- o ícone no título da árvore de PRs da extensão GitHub Pull Requests, se você a usa.
+
+### O que tem
+
+- **Lista** por fontes configuráveis (qualquer busca do GitHub), com CI, situação da review, conflito, labels, revisores, comentários e tamanho. Filtros por texto, repositório, CI vermelho, conflito, mudanças pedidas, aprovadas e rascunhos.
+- **Conversa**: descrição (editável), comentários, reviews com as conversas de código (responder, resolver, reabrir) e a linha do tempo da PR.
+- **Caixa de merge**: situação da review e dos checks, conflito ou branch desatualizada (atualizar com merge ou rebase), método de merge, título e descrição do commit, excluir a branch, auto-merge e merge ignorando as regras da branch para quem é admin.
+- **Barra lateral**: revisores (pedir, remover, pedir de novo, descartar review), responsáveis, labels, milestone, issues vinculadas e troca da branch base.
+- **Commits**, **Checks** (por workflow, re-rodar os que falharam) e **Arquivos alterados** (árvore, diff com número de linha, marcar como visto, comentar numa linha, concluir a review).
+- **Chat do Claude ao lado da PR**: a sessão roda com a sua conta do Claude Code, na pasta do repositório. Respostas chegam em tempo real, os comandos que o Claude roda aparecem no chat e os pedidos de permissão aparecem para você permitir ou negar. Cada PR tem a sua conversa, que continua depois de fechar o VS Code e pode ser retomada num terminal.
+- **Atalhos do Claude**: revisar, resumir, diagnosticar CI, resolver conflito, checkout, perguntar sobre um arquivo, uma linha, um commit ou um comentário de review, e melhorar um comentário antes de postar.
+- **Configurar**: fontes, contexto extra enviado em todo pedido, comando de review por repositório, texto de cada ação, modelo e permissões do chat, tema (segue o VS Code, GitHub escuro ou claro), fonte, tamanho, densidade e cor de destaque.
+
+Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam de aba, `Esc` fecha.
+
+![Arquivos alterados](images/files.png)
+
+![Caixa de merge](images/merge.png)
+
+### Configurações principais
+
+| Configuração | Para quê |
+|---|---|
+| `prClaude.sections` | As seções da lista. Cada uma é uma busca do GitHub; `\|\|` soma buscas. |
+| `prClaude.reviewPrompts` | Comando de review por repositório (`*` vale para os demais). |
+| `prClaude.extraContext` | Texto enviado em todo pedido ao Claude. |
+| `prClaude.claudeTarget` | Onde o Claude abre: chat no painel, painel do Claude Code ou terminal. |
+| `prClaude.chatModel` / `prClaude.chatPermissionMode` | Modelo e modo de permissão do chat. |
+| `prClaude.statusBarOwner` | Restringe o contador da barra de status a um usuário ou organização. |
+
+### Privacidade
+
+A extensão não tem servidor. Ela chama o `gh` e o `claude` instalados na sua máquina; nada passa por terceiros além do GitHub e da Anthropic, pelas suas próprias contas.
+
+---
+
+Este projeto não é afiliado à Anthropic nem ao GitHub. Claude é marca da Anthropic; GitHub é marca da GitHub, Inc. Ícones: [Primer Octicons](https://github.com/primer/octicons) (MIT).
+
+Licença [MIT](LICENSE) · [João Vitor Siqueira](https://github.com/JoaoVitorBS)

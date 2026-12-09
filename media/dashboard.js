@@ -1,0 +1,2818 @@
+(function () {
+  const { h, icon, ago, time, duration, avatar, label, markdown, diffstat } = window.UI;
+  const vscode = acquireVsCodeApi();
+  const saved = vscode.getState() ?? {};
+
+  const state = {
+    settings: undefined,
+    sections: [],
+    fetchedAt: undefined,
+    loading: false,
+    boardError: undefined,
+    filter: saved.filter ?? '',
+    repo: saved.repo ?? '',
+    chips: saved.chips ?? {},
+    collapsed: saved.collapsed ?? [],
+    selected: saved.selected,
+    tab: saved.tab ?? 'conversation',
+    target: saved.target,
+    chatOpen: saved.chatOpen ?? false,
+    chats: {},
+    detail: undefined,
+    detailLoading: false,
+    detailError: undefined,
+    files: {},
+    filesLoading: false,
+    fileOpen: new Map(),
+    fileFilter: '',
+    openThreads: new Set(),
+    showChecks: undefined,
+    showReviewers: false,
+    merge: {},
+    editingTitle: false,
+    meta: {},
+  };
+
+  const pending = new Map();
+  let nextId = 1;
+
+  function persist() {
+    vscode.setState({ filter: state.filter, repo: state.repo, chips: state.chips, collapsed: state.collapsed, selected: state.selected, tab: state.tab, target: state.target, chatOpen: state.chatOpen });
+  }
+
+  function call(type, data) {
+    const requestId = nextId++;
+    vscode.postMessage({ type, requestId, ...data });
+    return new Promise((resolve, reject) => pending.set(requestId, { resolve, reject }));
+  }
+
+  function send(type, data) {
+    vscode.postMessage({ type, ...data });
+  }
+
+  function external(url) {
+    return (event) => {
+      event?.preventDefault();
+      event?.stopPropagation();
+      send('openExternal', { url });
+    };
+  }
+
+  const md = (text, empty) => markdown(text, external, empty);
+
+  const toastStack = h('div', { class: 'toast-stack' });
+  document.body.append(toastStack);
+
+  function toast(text, tone) {
+    const symbol = { bad: 'alert-fill', busy: null }[tone] ?? 'check-circle-fill';
+    const el = h('div', { class: `toast ${tone ?? ''}` }, symbol ? icon(symbol) : h('span', { class: 'spinner' }), h('span', {}, text));
+    toastStack.append(el);
+    if (tone !== 'busy') setTimeout(() => el.remove(), tone === 'bad' ? 8000 : 3500);
+    return el;
+  }
+
+  const CHECK_ROLLUP = {
+    SUCCESS: ['check', 'fg-success', 'Todos os checks passaram'],
+    FAILURE: ['x', 'fg-danger', 'Algum check falhou'],
+    ERROR: ['x', 'fg-danger', 'Algum check deu erro'],
+    PENDING: ['dot-fill', 'fg-attention', 'Checks rodando'],
+    EXPECTED: ['dot-fill', 'fg-attention', 'Checks esperados'],
+  };
+
+  const CHECK_STATE = {
+    ok: ['check-circle-fill', 'fg-success', 'Sucesso'],
+    failed: ['x-circle-fill', 'fg-danger', 'Falhou'],
+    cancelled: ['stop', 'fg-muted', 'Cancelado'],
+    running: ['dot-fill', 'fg-attention', 'Rodando'],
+    skipped: ['skip', 'fg-muted', 'Pulado'],
+  };
+
+  const REVIEW_DECISION = {
+    APPROVED: ['check', 'fg-success', 'Aprovada'],
+    CHANGES_REQUESTED: ['file-diff', 'fg-danger', 'Mudanças solicitadas'],
+    REVIEW_REQUIRED: ['eye', 'fg-attention', 'Review obrigatória'],
+  };
+
+  const REVIEWER_STATE = {
+    APPROVED: ['check', 'fg-success', 'aprovou estas mudanças'],
+    CHANGES_REQUESTED: ['file-diff', 'fg-danger', 'pediu mudanças'],
+    COMMENTED: ['comment', 'fg-muted', 'revisou'],
+    DISMISSED: ['x', 'fg-muted', 'teve a review descartada'],
+    PENDING: ['dot-fill', 'fg-attention', 'tem uma review pendente'],
+    REQUESTED: ['dot-fill', 'fg-attention', 'aguardando review'],
+  };
+
+  const MERGE_LABEL = { merge: 'Merge pull request', squash: 'Squash and merge', rebase: 'Rebase and merge' };
+  const MERGE_HELP = {
+    merge: 'Todos os commits desta branch entram na base por um merge commit.',
+    squash: 'Os commits desta branch viram um só commit na base.',
+    rebase: 'Os commits desta branch são reaplicados um a um na base.',
+  };
+  const READY_STATES = ['CLEAN', 'UNSTABLE', 'HAS_HOOKS'];
+
+  function statusIcon(pair, title) {
+    const [name, tone, text] = pair;
+    const el = icon(name, tone);
+    const wrap = h('span', { title: title ?? text, style: { display: 'inline-flex' } });
+    wrap.append(el);
+    return wrap;
+  }
+
+  function stateBadge(pr) {
+    if (pr.merged || pr.state === 'MERGED') return h('span', { class: 'state merged' }, icon('git-merge'), 'Mergeada');
+    if (pr.state === 'CLOSED') return h('span', { class: 'state closed' }, icon('git-pull-request-closed'), 'Fechada');
+    if (pr.isDraft) return h('span', { class: 'state draft' }, icon('git-pull-request-draft'), 'Rascunho');
+    return h('span', { class: 'state open' }, icon('git-pull-request'), 'Aberta');
+  }
+
+  function prIcon(pr) {
+    if (pr.isDraft) return icon('git-pull-request-draft', 'fg-muted');
+    return icon('git-pull-request', 'fg-success');
+  }
+
+  function applyTheme() {
+    const look = state.settings?.appearance ?? {};
+    const vsLight = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+    const theme = look.theme === 'light' || (look.theme !== 'dark' && vsLight) ? 'light' : 'dark';
+    document.body.classList.toggle('gh-light', theme === 'light');
+    document.body.classList.toggle('gh-dark', theme === 'dark');
+    const root = document.documentElement.style;
+    const set = (name, value) => (value ? root.setProperty(name, value) : root.removeProperty(name));
+    set('--font', look.fontFamily);
+    set('--mono', look.monoFamily);
+    root.setProperty('--size', `${Number(look.fontSize) || 14}px`);
+    if (look.accent) {
+      document.body.style.setProperty('--accent-fg', look.accent);
+      document.body.style.setProperty('--accent-emphasis', look.accent);
+    } else {
+      document.body.style.removeProperty('--accent-fg');
+      document.body.style.removeProperty('--accent-emphasis');
+    }
+    document.body.classList.toggle('density-compact', look.density === 'compact');
+  }
+
+  new MutationObserver(() => applyTheme()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  applyTheme();
+
+  function claudeTarget() {
+    return state.target ?? state.settings?.claudeTarget ?? 'chat';
+  }
+
+  function allItems() {
+    return state.sections.flatMap((section) => section.items);
+  }
+
+  function visible(pr) {
+    const needle = state.filter.trim().toLowerCase();
+    if (needle && ![pr.repo, pr.title, pr.author, `#${pr.number}`, pr.head, pr.base, ...pr.labels.map((one) => one.name)].some((field) => field.toLowerCase().includes(needle))) return false;
+    if (state.repo && pr.repo !== state.repo) return false;
+    if (state.chips.hideDrafts && pr.isDraft) return false;
+    if (state.chips.failing && !['FAILURE', 'ERROR'].includes(pr.checks)) return false;
+    if (state.chips.conflict && !pr.hasConflict) return false;
+    if (state.chips.approved && pr.review !== 'APPROVED') return false;
+    if (state.chips.changes && pr.review !== 'CHANGES_REQUESTED') return false;
+    return true;
+  }
+
+  const app = h('div', { class: 'app' });
+  const listEl = h('div', { class: 'list' });
+  const detailEl = h('div', { class: 'detail' });
+  const chatEl = h('div', { class: 'chat' });
+  const layoutEl = h('div', { class: 'layout' }, listEl, detailEl, chatEl);
+  const statusEl = h('span', { class: 'status' });
+  const chipsEl = h('span', { class: 'segmented' });
+  const repoSelect = h('select', {
+    title: 'Repositório',
+    onChange: (event) => {
+      state.repo = event.target.value;
+      persist();
+      renderList();
+    },
+  });
+
+  function buildHeader() {
+    const search = h('input', {
+      type: 'search',
+      id: 'search',
+      placeholder: 'Filtrar por repo, título, autor, #nº, branch ou label',
+      value: state.filter,
+      onInput: (event) => {
+        state.filter = event.target.value;
+        persist();
+        renderList();
+      },
+    });
+    return h(
+      'div',
+      { class: 'header' },
+      h('span', { class: 'brand' }, icon('git-pull-request'), 'Pull requests'),
+      h('span', { class: 'searchbox' }, icon('search'), search),
+      repoSelect,
+      chipsEl,
+      h('span', { style: { flex: '1' } }),
+      statusEl,
+      h('button', { class: 'btn sm', title: 'Atualizar (r)', onClick: () => refresh() }, icon('sync'), 'Atualizar'),
+      h('button', { class: 'btn sm', title: 'Configurar', onClick: () => openSettings() }, icon('gear'), 'Configurar'),
+    );
+  }
+
+  function renderChips() {
+    const defs = [
+      ['failing', 'x', 'CI vermelho'],
+      ['conflict', 'alert', 'Conflito'],
+      ['changes', 'file-diff', 'Mudanças pedidas'],
+      ['approved', 'check', 'Aprovadas'],
+      ['hideDrafts', 'git-pull-request-draft', 'Sem rascunhos'],
+    ];
+    chipsEl.replaceChildren(
+      ...defs.map(([key, symbol, text]) =>
+        h(
+          'button',
+          {
+            class: state.chips[key] ? 'on' : '',
+            onClick: () => {
+              state.chips[key] = !state.chips[key];
+              persist();
+              renderChips();
+              renderList();
+            },
+          },
+          icon(symbol),
+          text,
+        ),
+      ),
+    );
+  }
+
+  function renderRepoSelect() {
+    const repos = [...new Set(allItems().map((pr) => pr.repo))].sort();
+    repoSelect.replaceChildren(h('option', { value: '' }, 'Todos os repositórios'), ...repos.map((repo) => h('option', { value: repo }, repo)));
+    repoSelect.value = repos.includes(state.repo) ? state.repo : '';
+  }
+
+  function renderStatus() {
+    if (state.loading) statusEl.replaceChildren(h('span', { class: 'spinner' }), 'buscando…');
+    else if (state.fetchedAt) statusEl.replaceChildren(`atualizado ${ago(new Date(state.fetchedAt).toISOString())}`);
+    else statusEl.replaceChildren();
+  }
+
+  function reviewSummary(pr) {
+    if (pr.isDraft) return h('span', {}, 'Rascunho');
+    const decision = REVIEW_DECISION[pr.review];
+    if (!decision) return undefined;
+    return h('span', { class: decision[1] }, decision[2]);
+  }
+
+  function row(pr) {
+    const people = [...pr.reviewers, ...pr.requested.filter((one) => !one.isTeam && !pr.reviewers.some((r) => r.login === one.login))].slice(0, 4);
+    return h(
+      'div',
+      { class: `box-row${state.selected === pr.url ? ' selected' : ''}`, onClick: () => select(pr.url) },
+      h('span', { class: 'lead' }, prIcon(pr)),
+      h(
+        'div',
+        { class: 'main' },
+        h('span', { class: 'muted', style: { marginRight: '6px' } }, pr.repo),
+        h('span', { class: 'title' }, pr.title),
+        h('span', { class: 'labels' }, pr.labels.slice(0, 4).map((one) => label(one))),
+        h(
+          'div',
+          { class: 'sub' },
+          h('span', {}, `#${pr.number} aberta `, time(pr.createdAt), ` por ${pr.author}`),
+          reviewSummary(pr) && h('span', {}, '•'),
+          reviewSummary(pr),
+          pr.hasConflict && h('span', {}, '•'),
+          pr.hasConflict && h('span', { class: 'fg-danger' }, icon('alert'), ' Conflito'),
+        ),
+        h('div', { class: 'sub' }, h('span', { class: 'branch' }, pr.base), h('span', {}, '←'), h('span', { class: 'branch', title: pr.head }, pr.head)),
+      ),
+      h(
+        'div',
+        { class: 'side' },
+        h(
+          'span',
+          { class: 'icons' },
+          CHECK_ROLLUP[pr.checks] && statusIcon(CHECK_ROLLUP[pr.checks]),
+          people.length > 0 && h('span', { class: 'avatar-stack' }, people.map((one) => avatar(one.avatar, 20, one.login))),
+          pr.comments > 0 && h('span', { title: `${pr.comments} comentário(s)` }, icon('comment'), ` ${pr.comments}`),
+        ),
+        diffstat(pr.additions, pr.deletions),
+      ),
+      h(
+        'span',
+        { class: 'quick' },
+        h(
+          'button',
+          {
+            class: 'btn xs claude solid',
+            title: 'Revisar com Claude',
+            onClick: (event) => {
+              event.stopPropagation();
+              askClaude('review', pr);
+            },
+          },
+          icon('sparkle-fill'),
+          'Revisar',
+        ),
+      ),
+    );
+  }
+
+  function renderList() {
+    renderRepoSelect();
+    const nodes = [];
+    if (state.boardError) nodes.push(h('div', { class: 'flash error' }, icon('alert', 'fg-danger'), state.boardError));
+    if (!state.sections.length && !state.loading) nodes.push(h('div', { class: 'flash warn' }, 'Nenhuma fonte configurada. Use Configurar › Fontes.'));
+    for (const section of state.sections) {
+      const items = section.items.filter(visible);
+      const isCollapsed = state.collapsed.includes(section.id);
+      nodes.push(
+        h(
+          'div',
+          { class: `box${isCollapsed ? ' collapsed' : ''}` },
+          h(
+            'div',
+            {
+              class: 'box-header toggle',
+              onClick: () => {
+                state.collapsed = isCollapsed ? state.collapsed.filter((id) => id !== section.id) : [...state.collapsed, section.id];
+                persist();
+                renderList();
+              },
+            },
+            icon(isCollapsed ? 'chevron-right' : 'chevron-down'),
+            h('span', { style: { flex: '1' } }, section.title),
+            h('span', { class: 'counter' }, items.length),
+          ),
+          !isCollapsed && section.error && h('div', { class: 'empty-row fg-danger' }, section.error),
+          !isCollapsed && !section.error && items.length === 0 && h('div', { class: 'empty-row' }, 'Nenhuma pull request aqui.'),
+          !isCollapsed && items.map(row),
+        ),
+      );
+    }
+    listEl.replaceChildren(...nodes);
+  }
+
+  async function select(url) {
+    if (state.selected !== url) {
+      state.files = {};
+      state.fileOpen = new Map();
+      state.openThreads = new Set();
+      state.showChecks = undefined;
+      state.showReviewers = false;
+      state.merge = {};
+      state.editingTitle = false;
+      state.fileFilter = '';
+    }
+    state.selected = url;
+    state.detail = undefined;
+    state.detailError = undefined;
+    persist();
+    renderList();
+    detailEl.scrollTop = 0;
+    loadChat();
+    await loadDetail();
+  }
+
+  async function loadDetail() {
+    if (!state.selected) return renderDetail();
+    const url = state.selected;
+    state.detailLoading = true;
+    renderDetail();
+    try {
+      const { detail } = await call('detail', { url });
+      if (state.selected !== url) return;
+      state.detail = detail;
+      state.detailError = undefined;
+    } catch (error) {
+      state.detailError = error.message;
+    }
+    state.detailLoading = false;
+    renderDetail();
+    if (state.chatOpen && state.detail && !chatFor(url).loaded) loadChat();
+    else renderChat();
+    if (state.tab === 'files') loadFiles();
+  }
+
+  async function loadFiles(force) {
+    const pr = state.detail;
+    if (!pr || (state.files[pr.url] && !force) || state.filesLoading) return;
+    state.filesLoading = true;
+    renderDetail();
+    try {
+      const { files } = await call('files', { url: pr.url, nameWithOwner: pr.nameWithOwner, number: pr.number });
+      state.files[pr.url] = files;
+    } catch (error) {
+      toast(`Falha ao carregar os arquivos: ${error.message}`, 'bad');
+    }
+    state.filesLoading = false;
+    renderDetail();
+  }
+
+  function ensureMeta(nameWithOwner) {
+    if (!state.meta[nameWithOwner]) {
+      state.meta[nameWithOwner] = call('repoMeta', { nameWithOwner })
+        .then((message) => message.meta)
+        .catch((error) => {
+          delete state.meta[nameWithOwner];
+          throw error;
+        });
+    }
+    return state.meta[nameWithOwner];
+  }
+
+  async function act(kind, payload, done, options) {
+    const pr = state.detail;
+    const busy = toast(options?.busyText ?? 'Enviando ao GitHub…', 'busy');
+    try {
+      await call('action', { kind, payload: { url: pr.url, nameWithOwner: pr.nameWithOwner, number: pr.number, ...payload } });
+      busy.remove();
+      if (done) toast(done);
+      closeModal();
+      closePopover();
+      if (options?.keepFiles !== true) state.files[pr.url] = undefined;
+      if (options?.noReload) return true;
+      await Promise.all([loadDetail(), refresh(true)]);
+      return true;
+    } catch (error) {
+      busy.remove();
+      toast(`O GitHub recusou: ${error.message}`, 'bad');
+      return false;
+    }
+  }
+
+  function prRef(pr) {
+    return { url: pr.url, number: pr.number, title: pr.title, repo: pr.repo, nameWithOwner: pr.nameWithOwner, author: pr.author, base: pr.base, head: pr.head };
+  }
+
+  let modalEl;
+
+  function openModal({ title, body, footer, wide, headExtra }) {
+    closeModal();
+    const dialog = h(
+      'div',
+      { class: `modal${wide ? ' wide' : ''}`, role: 'dialog' },
+      h('div', { class: 'modal-head' }, h('h2', {}, title), headExtra, h('button', { class: 'btn sm invisible icon-only', title: 'Fechar', onClick: closeModal }, icon('x'))),
+      body,
+      footer && h('div', { class: 'modal-foot' }, footer),
+    );
+    modalEl = h(
+      'div',
+      {
+        class: 'modal-back',
+        onMousedown: (event) => {
+          if (event.target === modalEl) closeModal();
+        },
+      },
+      dialog,
+    );
+    document.body.append(modalEl);
+    return dialog;
+  }
+
+  function closeModal() {
+    modalEl?.remove();
+    modalEl = undefined;
+  }
+
+  function confirmModal({ title, text, confirmLabel, tone, withBody, bodyRequired, bodyLabel, extra, onConfirm }) {
+    const area = withBody ? h('textarea', { rows: 5, placeholder: bodyRequired ? 'Obrigatório' : 'Opcional' }) : undefined;
+    const go = () => {
+      if (bodyRequired && !area.value.trim()) {
+        area.focus();
+        return;
+      }
+      onConfirm(area?.value.trim() ?? '');
+    };
+    openModal({
+      title,
+      body: h('div', { class: 'modal-body' }, text && h('p', {}, text), extra, area && h('div', { class: 'field' }, h('label', {}, bodyLabel ?? 'Comentário'), area)),
+      footer: [h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'), h('button', { class: `btn ${tone ?? 'primary'}`, onClick: go }, confirmLabel)],
+    });
+    area?.focus();
+  }
+
+  async function askClaude(kind, pr, question) {
+    const ref = prRef(pr);
+    if (state.settings?.claudeConfirm === false && kind !== 'ask') {
+      if (claudeTarget() === 'chat') {
+        const preview = await call('previewPrompt', { kind, pr: ref, question });
+        chatSend(pr, preview.prompt);
+        return;
+      }
+      send('claude', { kind, pr: ref, target: claudeTarget() });
+      toast('Enviado ao Claude.');
+      return;
+    }
+    let text = '';
+    try {
+      text = (await call('previewPrompt', { kind, pr: ref, question })).prompt;
+    } catch (error) {
+      toast(error.message, 'bad');
+      return;
+    }
+    const area = h('textarea', { rows: 9, value: text, style: { fontFamily: 'var(--mono)', fontSize: '12px' } });
+    let target = claudeTarget();
+    const seg = h('span', { class: 'segmented' });
+    const drawSeg = () =>
+      seg.replaceChildren(
+        ...[
+          ['chat', 'comment-discussion', 'Chat aqui no painel'],
+          ['panel', 'sparkle-fill', 'Painel do Claude Code'],
+          ['terminal', 'terminal', 'Terminal na pasta do repositório'],
+        ].map(([value, symbol, text]) =>
+          h(
+            'button',
+            {
+              class: target === value ? 'on' : '',
+              onClick: () => {
+                target = value;
+                drawSeg();
+              },
+            },
+            icon(symbol),
+            text,
+          ),
+        ),
+      );
+    drawSeg();
+    const submit = () => {
+      if (target === 'chat') {
+        state.target = target;
+        persist();
+        closeModal();
+        chatSend(pr, area.value);
+        return;
+      }
+      send('claude', { kind, pr: ref, prompt: area.value, target });
+      state.target = target;
+      persist();
+      closeModal();
+      toast(target === 'panel' ? 'Pedido aberto no Claude Code: confira e dê Enter.' : 'Claude iniciado no terminal.');
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit();
+    });
+    openModal({
+      title: `Enviar ao Claude · ${pr.repo} #${pr.number}`,
+      wide: true,
+      body: h(
+        'div',
+        { class: 'modal-body' },
+        h('div', { class: 'field' }, h('label', {}, 'Pedido'), area, h('small', {}, 'Edite à vontade. O contexto extra das configurações já está incluído. Ctrl+Enter envia.')),
+        h('div', { class: 'field' }, h('label', {}, 'Onde abrir'), seg),
+      ),
+      footer: [
+        h('button', { class: 'btn invisible left', onClick: () => send('copy', { text: area.value }) }, icon('copy'), 'Copiar'),
+        h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'),
+        h('button', { class: 'btn claude solid', onClick: submit }, icon('sparkle-fill'), 'Enviar ao Claude'),
+      ],
+    });
+    area.focus();
+  }
+
+  function askQuestion(pr) {
+    const area = h('textarea', { rows: 4, placeholder: 'O que você quer saber sobre esta PR?' });
+    const go = () => {
+      if (!area.value.trim()) return;
+      closeModal();
+      askClaude('ask', pr, area.value.trim());
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go();
+    });
+    openModal({
+      title: `Perguntar ao Claude · ${pr.repo} #${pr.number}`,
+      body: h('div', { class: 'modal-body' }, area),
+      footer: [h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'), h('button', { class: 'btn claude solid', onClick: go }, icon('sparkle-fill'), 'Continuar')],
+    });
+    area.focus();
+  }
+
+  let popoverEl;
+  let popoverClose;
+
+  function openPopover(anchor, content, onClose) {
+    closePopover();
+    popoverEl = content;
+    popoverClose = onClose;
+    document.body.append(popoverEl);
+    const rect = anchor.getBoundingClientRect();
+    const width = popoverEl.offsetWidth;
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const below = rect.bottom + 4;
+    popoverEl.style.left = `${left}px`;
+    if (below + popoverEl.offsetHeight > window.innerHeight - 8 && rect.top > popoverEl.offsetHeight) popoverEl.style.top = `${rect.top - popoverEl.offsetHeight - 4}px`;
+    else popoverEl.style.top = `${below}px`;
+    setTimeout(() => popoverEl?.querySelector('input,textarea')?.focus(), 0);
+  }
+
+  function closePopover() {
+    if (!popoverEl) return;
+    const handler = popoverClose;
+    popoverEl.remove();
+    popoverEl = undefined;
+    popoverClose = undefined;
+    handler?.();
+  }
+
+  document.addEventListener('mousedown', (event) => {
+    if (popoverEl && !popoverEl.contains(event.target)) closePopover();
+  });
+
+  function picker(anchor, { title, items, selected, multi, custom, onApply, loading }) {
+    const chosen = new Set(selected);
+    const initial = new Set(selected);
+    const filterInput = h('input', { type: 'text', placeholder: custom ? 'Filtrar ou digitar' : 'Filtrar' });
+    const list = h('div', { class: 'popover-list' });
+    const draw = () => {
+      const needle = filterInput.value.trim().toLowerCase();
+      const shown = items.filter((item) => !needle || `${item.value} ${item.label} ${item.sub ?? ''}`.toLowerCase().includes(needle));
+      const nodes = shown.slice(0, 200).map((item) =>
+        h(
+          'div',
+          {
+            class: 'popover-item',
+            onClick: () => {
+              if (!multi) {
+                onApply(new Set([item.value]), initial);
+                closePopover();
+                return;
+              }
+              if (chosen.has(item.value)) chosen.delete(item.value);
+              else chosen.add(item.value);
+              draw();
+            },
+          },
+          h('span', { class: 'check-slot' }, chosen.has(item.value) && icon('check')),
+          item.color !== undefined && h('span', { class: 'swatch', style: { background: `#${item.color}` } }),
+          item.avatar !== undefined && avatar(item.avatar, 20, item.value),
+          h('span', { class: 'info' }, h('strong', {}, item.label), item.sub && h('small', {}, item.sub)),
+        ),
+      );
+      if (custom && needle && !items.some((item) => item.value.toLowerCase() === needle)) {
+        nodes.push(
+          h(
+            'div',
+            {
+              class: 'popover-item',
+              onClick: () => {
+                chosen.add(filterInput.value.trim().replace(/^@/, ''));
+                filterInput.value = '';
+                draw();
+              },
+            },
+            h('span', { class: 'check-slot' }, icon('plus')),
+            h('span', { class: 'info' }, h('strong', {}, `Adicionar “${filterInput.value.trim()}”`), h('small', {}, 'login ou org/time')),
+          ),
+        );
+      }
+      if (!nodes.length) nodes.push(h('div', { class: 'empty-row' }, loading ? 'Carregando…' : 'Nada encontrado.'));
+      list.replaceChildren(...nodes);
+    };
+    filterInput.addEventListener('input', draw);
+    filterInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closePopover();
+    });
+    draw();
+    const content = h('div', { class: 'popover' }, h('div', { class: 'popover-head' }, title), h('div', { class: 'popover-filter' }, filterInput), list, multi && h('div', { class: 'popover-foot muted' }, 'Aplica ao fechar'));
+    openPopover(anchor, content, () => {
+      if (!multi) return;
+      const changed = chosen.size !== initial.size || [...chosen].some((value) => !initial.has(value));
+      if (changed) onApply(chosen, initial);
+    });
+  }
+
+  async function metaPicker(anchor, kind, pr) {
+    let meta;
+    try {
+      meta = await ensureMeta(pr.nameWithOwner);
+    } catch (error) {
+      toast(`Falha ao listar opções do repositório: ${error.message}`, 'bad');
+      return;
+    }
+    const diff = (chosen, initial) => ({ add: [...chosen].filter((one) => !initial.has(one)), remove: [...initial].filter((one) => !chosen.has(one)) });
+    const users = meta.users.map((one) => ({ value: one.login, label: one.login, sub: one.name, avatar: one.avatar }));
+    if (kind === 'reviewers') {
+      picker(anchor, {
+        title: 'Pedir review de',
+        items: users.filter((one) => one.value !== pr.author),
+        selected: pr.requested.map((one) => one.login),
+        multi: true,
+        custom: true,
+        onApply: (chosen, initial) => {
+          const { add, remove } = diff(chosen, initial);
+          act('editMany', { addReviewers: add, removeReviewers: remove }, 'Revisores atualizados.');
+        },
+      });
+    } else if (kind === 'assignees') {
+      picker(anchor, {
+        title: 'Atribuir a',
+        items: users,
+        selected: pr.assignees.map((one) => one.login),
+        multi: true,
+        onApply: (chosen, initial) => {
+          const { add, remove } = diff(chosen, initial);
+          act('editMany', { addAssignees: add, removeAssignees: remove }, 'Responsáveis atualizados.');
+        },
+      });
+    } else if (kind === 'labels') {
+      picker(anchor, {
+        title: 'Aplicar labels',
+        items: meta.labels.map((one) => ({ value: one.name, label: one.name, sub: one.description, color: one.color })),
+        selected: pr.labels.map((one) => one.name),
+        multi: true,
+        onApply: (chosen, initial) => {
+          const { add, remove } = diff(chosen, initial);
+          act('editMany', { addLabels: add, removeLabels: remove }, 'Labels atualizadas.');
+        },
+      });
+    } else if (kind === 'milestone') {
+      picker(anchor, {
+        title: 'Definir milestone',
+        items: [{ value: '', label: 'Sem milestone' }, ...meta.milestones.map((one) => ({ value: one.title, label: one.title }))],
+        selected: [pr.milestone?.title ?? ''],
+        onApply: (chosen) => {
+          const [title] = [...chosen];
+          if (title) act('setMilestone', { title }, `Milestone “${title}” definido.`);
+          else act('removeMilestone', {}, 'Milestone removido.');
+        },
+      });
+    } else if (kind === 'base') {
+      picker(anchor, {
+        title: 'Mudar a branch base',
+        items: meta.branches.filter((one) => one !== pr.head).map((one) => ({ value: one, label: one })),
+        selected: [pr.base],
+        onApply: (chosen) => {
+          const [base] = [...chosen];
+          if (base && base !== pr.base) {
+            confirmModal({
+              title: 'Mudar a branch base?',
+              text: `A PR passa a mirar ${base} em vez de ${pr.base}. O diff e os checks são recalculados.`,
+              confirmLabel: 'Mudar a base',
+              onConfirm: () => act('changeBase', { base }, `Base alterada para ${base}.`),
+            });
+          }
+        },
+      });
+    }
+  }
+
+  function writer({ value, placeholder, rows, onKeySubmit }) {
+    const area = h('textarea', { placeholder: placeholder ?? 'Deixe um comentário', value: value ?? '', rows: rows ?? 5 });
+    const preview = h('div', { class: 'preview' });
+    let mode = 'write';
+    const tabs = h('div', { class: 'write-tabs' });
+    const body = h('div', { class: 'write-body' }, area);
+    const draw = () => {
+      tabs.replaceChildren(
+        h(
+          'button',
+          {
+            class: mode === 'write' ? 'on' : '',
+            onClick: () => {
+              mode = 'write';
+              draw();
+            },
+          },
+          'Escrever',
+        ),
+        h(
+          'button',
+          {
+            class: mode === 'preview' ? 'on' : '',
+            onClick: () => {
+              mode = 'preview';
+              draw();
+            },
+          },
+          'Visualizar',
+        ),
+      );
+      if (mode === 'write') body.replaceChildren(area);
+      else {
+        preview.replaceChildren(md(area.value, 'Nada para visualizar.'));
+        body.replaceChildren(preview);
+      }
+    };
+    draw();
+    if (onKeySubmit) {
+      area.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) onKeySubmit();
+      });
+    }
+    return { tabs, body, area };
+  }
+
+  function editInPlace(container, { value, onSave }) {
+    const { tabs, body, area } = writer({ value, rows: 8 });
+    const original = [...container.childNodes];
+    const cancel = () => container.replaceChildren(...original);
+    container.replaceChildren(
+      h(
+        'div',
+        { class: 'editor' },
+        tabs,
+        body,
+        h(
+          'div',
+          { class: 'write-foot' },
+          h('button', { class: 'btn sm', onClick: cancel }, 'Cancelar'),
+          h(
+            'button',
+            {
+              class: 'btn sm primary',
+              onClick: async () => {
+                const ok = await onSave(area.value);
+                if (!ok) return;
+              },
+            },
+            'Salvar',
+          ),
+        ),
+      ),
+    );
+    area.focus();
+  }
+
+  function commentBox({ who, at, body, badge, self, url, tools, emptyText, editable, onSave, onDelete }) {
+    const bodyEl = h('div', { class: 'comment-body' }, md(body, emptyText ?? 'Sem texto.'));
+    return h(
+      'div',
+      { class: 'comment-wrap' },
+      avatar(who.avatar, 40, who.login),
+      h(
+        'div',
+        { class: `comment${self ? ' self' : ''}` },
+        h(
+          'div',
+          { class: 'comment-header' },
+          h('strong', {}, who.login),
+          h('span', {}, 'comentou '),
+          url ? h('a', { href: '#', class: 'muted', onClick: external(url) }, time(at)) : time(at),
+          badge && h('span', { class: 'badge' }, badge),
+          h(
+            'span',
+            { class: 'comment-tools' },
+            tools,
+            editable && h('button', { class: 'btn xs invisible icon-only', title: 'Editar', onClick: () => editInPlace(bodyEl, { value: body, onSave }) }, icon('pencil')),
+            onDelete && h('button', { class: 'btn xs invisible icon-only', title: 'Excluir', onClick: onDelete }, icon('trash')),
+          ),
+        ),
+        bodyEl,
+      ),
+    );
+  }
+
+  function hunkView(hunk) {
+    const lines = (hunk ?? '').split('\n');
+    const tail = lines.slice(-5);
+    return h(
+      'div',
+      { class: 'thread-hunk' },
+      tail.map((line) => {
+        let tone = '';
+        if (line.startsWith('@@')) tone = 'hunk';
+        else if (line.startsWith('+')) tone = 'add';
+        else if (line.startsWith('-')) tone = 'del';
+        return h('div', { class: tone }, line || ' ');
+      }),
+    );
+  }
+
+  function threadView(thread, pr, { showHunk, inFile } = {}) {
+    const viewer = pr.viewer.login;
+    const isOpen = !thread.resolved || state.openThreads.has(thread.id);
+    const toggle = () => {
+      if (state.openThreads.has(thread.id)) state.openThreads.delete(thread.id);
+      else state.openThreads.add(thread.id);
+      el.replaceWith(threadView(thread, pr, { showHunk, inFile }));
+    };
+    const first = thread.comments[0];
+    const head = h(
+      'div',
+      { class: 'thread-head' },
+      !inFile && h('span', { class: 'path', title: thread.path }, `${thread.path}${thread.line ? `:${thread.line}` : ''}`),
+      inFile && h('span', { class: 'path muted' }, `${thread.comments.length} comentário(s)`),
+      thread.outdated && h('span', { class: 'pill-badge attention' }, 'Desatualizado'),
+      thread.resolved && h('span', { class: 'pill-badge done' }, icon('check'), `Resolvida${thread.resolvedBy ? ` por ${thread.resolvedBy}` : ''}`),
+      thread.resolved && h('button', { class: 'btn xs invisible', onClick: toggle }, isOpen ? 'Ocultar' : 'Mostrar'),
+    );
+    const el = h('div', { class: `thread${isOpen ? '' : ' collapsed'}` }, head);
+    if (!isOpen) return el;
+    if (showHunk && first?.hunk) el.append(hunkView(first.hunk));
+    for (const comment of thread.comments) {
+      const mine = comment.login === viewer;
+      const bodyEl = h('div', {}, md(comment.body));
+      el.append(
+        h(
+          'div',
+          { class: 'thread-comment' },
+          avatar(comment.avatar, 24, comment.login),
+          h(
+            'div',
+            { class: 'content' },
+            h(
+              'div',
+              { class: 'who' },
+              h('strong', {}, comment.login),
+              h('a', { href: '#', class: 'muted', onClick: external(comment.url) }, time(comment.at)),
+              h(
+                'span',
+                { class: 'comment-tools' },
+                mine && h('button', { class: 'btn xs invisible icon-only', title: 'Editar', onClick: () => editInPlace(bodyEl, { value: comment.body, onSave: (body) => act('editReviewComment', { variables: { id: comment.id, body } }, 'Comentário editado.') }) }, icon('pencil')),
+                mine &&
+                  h(
+                    'button',
+                    {
+                      class: 'btn xs invisible icon-only',
+                      title: 'Excluir',
+                      onClick: () => confirmModal({ title: 'Excluir este comentário?', confirmLabel: 'Excluir', tone: 'danger-solid', onConfirm: () => act('deleteReviewComment', { variables: { id: comment.id } }, 'Comentário excluído.') }),
+                    },
+                    icon('trash'),
+                  ),
+              ),
+            ),
+            bodyEl,
+          ),
+        ),
+      );
+    }
+    const foot = h('div', { class: 'thread-foot' });
+    const drawFoot = (expanded) => {
+      if (!expanded) {
+        foot.replaceChildren(
+          h('input', { class: 'reply-input', type: 'text', placeholder: 'Responder…', readonly: true, onFocus: () => drawFoot(true), onClick: () => drawFoot(true) }),
+          h('button', { class: 'btn sm', onClick: () => act(thread.resolved ? 'unresolveThread' : 'resolveThread', { variables: { id: thread.id } }, thread.resolved ? 'Conversa reaberta.' : 'Conversa resolvida.') }, thread.resolved ? 'Reabrir conversa' : 'Resolver conversa'),
+          h(
+            'button',
+            {
+              class: 'btn sm claude',
+              title: 'Pedir ao Claude para tratar este comentário',
+              onClick: () =>
+                askClaude(
+                  'ask',
+                  pr,
+                  `trate o comentário de review em \`${thread.path}${thread.line ? `:${thread.line}` : ''}\` desta PR. Leia o código no head, diga se o comentário procede e proponha a correção (não dê push nem responda no GitHub).\n\nComentário de @${first?.login}:\n${first?.body ?? ''}`,
+                ),
+            },
+            icon('sparkle-fill'),
+            'Claude',
+          ),
+        );
+        return;
+      }
+      const area = h('textarea', { placeholder: 'Escreva uma resposta', rows: 3 });
+      const sendReply = () => {
+        if (area.value.trim()) act('replyThread', { variables: { id: thread.id, body: area.value.trim() } }, 'Resposta enviada.');
+      };
+      area.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) sendReply();
+      });
+      foot.replaceChildren(
+        h('div', { style: { width: '100%' } }, area),
+        h('span', { style: { flex: '1' } }),
+        h('button', { class: 'btn sm', onClick: () => drawFoot(false) }, 'Cancelar'),
+        h('button', { class: 'btn sm primary', onClick: sendReply }, 'Responder'),
+      );
+      area.focus();
+    };
+    drawFoot(false);
+    el.append(foot);
+    return el;
+  }
+
+  function eventLine(symbol, tone, ...content) {
+    return h('div', { class: 'event' }, h('span', { class: `badge-icon ${tone ?? ''}` }, icon(symbol)), avatarFor(content[0]), h('span', {}, ...content.slice(1)));
+  }
+
+  function avatarFor(who) {
+    return who?.avatar !== undefined ? avatar(who.avatar, 20, who.login) : undefined;
+  }
+
+  function who(actor) {
+    return h('strong', {}, actor.login);
+  }
+
+  function renderEvent(event, pr) {
+    const at = time(event.at);
+    const viewer = pr.viewer.login;
+    switch (event.type) {
+      case 'IssueComment':
+        return commentBox({
+          who: event.actor,
+          at: event.at,
+          body: event.body,
+          url: event.url,
+          self: event.actor.login === viewer,
+          badge: event.actor.login === pr.author ? 'Autor' : undefined,
+          editable: event.canEdit,
+          onSave: (body) => act('editComment', { variables: { id: event.id, body } }, 'Comentário editado.'),
+          onDelete: event.canDelete ? () => confirmModal({ title: 'Excluir este comentário?', confirmLabel: 'Excluir', tone: 'danger-solid', onConfirm: () => act('deleteComment', { variables: { id: event.id } }, 'Comentário excluído.') }) : undefined,
+        });
+      case 'PullRequestReview': {
+        const threads = pr.threads.filter((thread) => thread.reviewId === event.id);
+        if (event.state === 'COMMENTED' && !event.body.trim() && !threads.length) return undefined;
+        const [symbol, tone] = REVIEWER_STATE[event.state] ?? REVIEWER_STATE.COMMENTED;
+        const badgeTone = { 'fg-success': 'success', 'fg-danger': 'danger' }[tone] ?? '';
+        const verb = (REVIEWER_STATE[event.state] ?? REVIEWER_STATE.COMMENTED)[2];
+        return h(
+          'div',
+          { class: 'review-block' },
+          h('div', { class: 'event' }, h('span', { class: `badge-icon ${badgeTone}` }, icon(symbol)), avatar(event.actor.avatar, 20, event.actor.login), h('span', {}, who(event.actor), ` ${verb} `, h('a', { href: '#', class: 'muted', onClick: external(event.url) }, at))),
+          event.body.trim() && h('div', { class: 'comment' }, h('div', { class: 'comment-body' }, md(event.body))),
+          threads.map((thread) => threadView(thread, pr, { showHunk: true })),
+        );
+      }
+      case 'PullRequestCommit':
+        return h(
+          'div',
+          { class: 'event commit' },
+          h('span', { class: 'badge-icon' }, icon('git-commit')),
+          avatar(event.actor.avatar, 20, event.actor.login),
+          h('span', { class: 'message', title: event.message }, event.message),
+          h('a', { href: '#', class: 'sha muted', onClick: external(`https://github.com/${pr.headRepo}/commit/${event.sha}`) }, event.sha),
+        );
+      case 'LabeledEvent':
+      case 'UnlabeledEvent':
+        return eventLine('tag', '', event.actor, who(event.actor), event.type === 'LabeledEvent' ? ' adicionou a label ' : ' removeu a label ', event.label ? label(event.label) : '', ' ', at);
+      case 'ReviewRequestedEvent':
+        return eventLine('eye', '', event.actor, who(event.actor), ' pediu review de ', h('strong', {}, event.target), ' ', at);
+      case 'ReviewRequestRemovedEvent':
+        return eventLine('eye', '', event.actor, who(event.actor), ' removeu o pedido de review de ', h('strong', {}, event.target), ' ', at);
+      case 'ReviewDismissedEvent':
+        return eventLine('x', '', event.actor, who(event.actor), ' descartou a review de ', h('strong', {}, event.target), event.message ? `: “${event.message}” ` : ' ', at);
+      case 'MergedEvent':
+        return eventLine('git-merge', 'done', event.actor, who(event.actor), ' fez merge do commit ', h('span', { class: 'mono' }, event.sha), ' em ', h('span', { class: 'branch' }, event.target), ' ', at);
+      case 'ClosedEvent':
+        return eventLine('git-pull-request-closed', 'danger', event.actor, who(event.actor), ' fechou esta pull request ', at);
+      case 'ReopenedEvent':
+        return eventLine('git-pull-request', 'success', event.actor, who(event.actor), ' reabriu esta pull request ', at);
+      case 'HeadRefForcePushedEvent':
+        return eventLine('git-branch', '', event.actor, who(event.actor), ' fez force-push na branch de ', h('span', { class: 'mono' }, event.from), ' para ', h('span', { class: 'mono' }, event.to), ' ', at);
+      case 'ReadyForReviewEvent':
+        return eventLine('eye', '', event.actor, who(event.actor), ' marcou como pronta para review ', at);
+      case 'ConvertToDraftEvent':
+        return eventLine('git-pull-request-draft', '', event.actor, who(event.actor), ' converteu em rascunho ', at);
+      case 'AssignedEvent':
+        return eventLine('person', '', event.actor, who(event.actor), event.target === event.actor.login ? ' se atribuiu ' : [' atribuiu a ', h('strong', {}, event.target), ' '], at);
+      case 'UnassignedEvent':
+        return eventLine('person', '', event.actor, who(event.actor), ' removeu ', h('strong', {}, event.target), ' dos responsáveis ', at);
+      case 'BaseRefChangedEvent':
+        return eventLine('git-branch', '', event.actor, who(event.actor), ' mudou a base de ', h('span', { class: 'branch' }, event.from), ' para ', h('span', { class: 'branch' }, event.to), ' ', at);
+      case 'AutoMergeEnabledEvent':
+        return eventLine('git-merge', '', event.actor, who(event.actor), ' ativou o auto-merge ', at);
+      case 'AutoMergeDisabledEvent':
+        return eventLine('git-merge', '', event.actor, who(event.actor), ' desativou o auto-merge ', at);
+      case 'HeadRefDeletedEvent':
+        return eventLine('git-branch', '', event.actor, who(event.actor), ' excluiu a branch ', h('span', { class: 'branch' }, event.target), ' ', at);
+      case 'RenamedTitleEvent':
+        return eventLine('pencil', '', event.actor, who(event.actor), ' mudou o título ', h('del', {}, event.from), ' → ', h('strong', {}, event.to), ' ', at);
+      case 'MilestonedEvent':
+        return eventLine('milestone', '', event.actor, who(event.actor), ' adicionou ao milestone ', h('strong', {}, event.target), ' ', at);
+      case 'CrossReferencedEvent':
+        return event.source
+          ? eventLine('link-external', '', event.actor, who(event.actor), ' mencionou isto em ', h('a', { href: '#', onClick: external(event.source.url) }, `${event.source.repo}#${event.source.number} ${event.source.title}`), ' ', at)
+          : undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  function canMergeNow(pr) {
+    return pr.state === 'OPEN' && !pr.isDraft && READY_STATES.includes(pr.mergeState);
+  }
+
+  function reviewSection(pr) {
+    const changes = pr.reviews.filter((one) => one.state === 'CHANGES_REQUESTED');
+    const approvals = pr.reviews.filter((one) => one.state === 'APPROVED');
+    let tone;
+    let symbol;
+    let title;
+    let text;
+    if (pr.review === 'CHANGES_REQUESTED' || changes.length) {
+      [tone, symbol, title] = ['danger', 'x', 'Mudanças solicitadas'];
+      text = `${changes.length} review(s) pedindo mudanças${changes.length ? ` (${changes.map((one) => one.login).join(', ')})` : ''}.`;
+    } else if (pr.review === 'APPROVED') {
+      [tone, symbol, title] = ['success', 'check', 'Mudanças aprovadas'];
+      text = `${approvals.length} aprovação(ões)${approvals.length ? ` (${approvals.map((one) => one.login).join(', ')})` : ''}.`;
+    } else if (pr.review === 'REVIEW_REQUIRED') {
+      [tone, symbol, title] = ['attention', 'eye', 'Review obrigatória'];
+      text = pr.protection?.approvals ? `Pelo menos ${pr.protection.approvals} review aprovada é exigida por quem tem acesso de escrita.` : 'A regra da branch exige review aprovada antes do merge.';
+    } else {
+      [tone, symbol, title] = [approvals.length ? 'success' : 'neutral', approvals.length ? 'check' : 'eye', approvals.length ? 'Mudanças aprovadas' : 'Sem review obrigatória'];
+      text = approvals.length ? `${approvals.length} aprovação(ões).` : 'A branch base não exige review para merge.';
+    }
+    const people = [
+      ...pr.reviews.map((one) => ({ ...one })),
+      ...pr.requested.filter((one) => !pr.reviews.some((review) => review.login === one.login)).map((one) => ({ ...one, state: 'REQUESTED' })),
+    ];
+    return [
+      h(
+        'div',
+        { class: 'merge-section' },
+        h('span', { class: `status-icon ${tone}` }, icon(symbol)),
+        h('div', { class: 'text' }, h('h3', {}, title), h('p', {}, text)),
+        people.length > 0 &&
+          h(
+            'div',
+            { class: 'right' },
+            h(
+              'button',
+              {
+                class: 'btn sm invisible',
+                onClick: () => {
+                  state.showReviewers = !state.showReviewers;
+                  renderDetail();
+                },
+              },
+              state.showReviewers ? 'Ocultar revisores' : 'Mostrar revisores',
+            ),
+          ),
+      ),
+      state.showReviewers &&
+        people.length > 0 &&
+        h(
+          'div',
+          { class: 'merge-list' },
+          people.map((one) => {
+            const [name, tone2, text2] = REVIEWER_STATE[one.state] ?? REVIEWER_STATE.COMMENTED;
+            return h('div', { class: 'side-item' }, avatar(one.avatar, 20, one.login), h('span', { class: 'name' }, one.login), h('span', { class: `muted` }, text2), icon(name, tone2));
+          }),
+        ),
+    ];
+  }
+
+  function checksSection(pr) {
+    const list = pr.checksList;
+    if (!list.length) return [];
+    const count = (name) => list.filter((one) => one.state === name).length;
+    const failed = count('failed');
+    const running = count('running');
+    const ok = count('ok');
+    const skipped = count('skipped') + count('cancelled');
+    let tone;
+    let symbol;
+    let title;
+    if (failed) [tone, symbol, title] = ['danger', 'x', 'Alguns checks não passaram'];
+    else if (running) [tone, symbol, title] = ['attention', 'dot-fill', 'Alguns checks ainda não terminaram'];
+    else [tone, symbol, title] = ['success', 'check', 'Todos os checks passaram'];
+    const parts = [failed && `${failed} falharam`, running && `${running} rodando`, ok && `${ok} com sucesso`, skipped && `${skipped} pulados`].filter(Boolean);
+    const expanded = state.showChecks ?? failed > 0;
+    return [
+      h(
+        'div',
+        { class: 'merge-section' },
+        h('span', { class: `status-icon ${tone}` }, icon(symbol)),
+        h('div', { class: 'text' }, h('h3', {}, title), h('p', {}, `${parts.join(', ')}.`)),
+        h(
+          'div',
+          { class: 'right' },
+          pr.failedRunIds.length > 0 && h('button', { class: 'btn sm', onClick: () => act('rerun', { runIds: pr.failedRunIds }, 'Jobs que falharam rodando de novo.') }, icon('sync'), 'Re-rodar falhos'),
+          failed > 0 && h('button', { class: 'btn sm claude', onClick: () => askClaude('ci', pr) }, icon('sparkle-fill'), 'Diagnosticar'),
+          h(
+            'button',
+            {
+              class: 'btn sm invisible',
+              onClick: () => {
+                state.showChecks = !expanded;
+                renderDetail();
+              },
+            },
+            expanded ? 'Ocultar checks' : 'Mostrar checks',
+          ),
+        ),
+      ),
+      expanded && h('div', { class: 'merge-list' }, list.map(checkRow)),
+    ];
+  }
+
+  function checkRow(check) {
+    const [name, tone, text] = CHECK_STATE[check.state];
+    const timing = duration(check.startedAt, check.completedAt);
+    return h(
+      'div',
+      { class: 'check-row' },
+      h('span', { title: text, style: { display: 'inline-flex' } }, icon(name, tone)),
+      h('span', { class: 'name', title: `${check.group ? `${check.group} / ` : ''}${check.name}` }, check.group && h('span', { class: 'muted' }, `${check.group} / `), h('strong', {}, check.name), check.detail && h('span', { class: 'muted' }, ` — ${check.detail}`)),
+      check.required && h('span', { class: 'pill-badge' }, 'Obrigatório'),
+      timing && h('span', { class: 'muted' }, timing),
+      check.url && h('a', { href: '#', onClick: external(check.url) }, 'Detalhes'),
+    );
+  }
+
+  function conflictSection(pr) {
+    if (pr.isDraft) {
+      return h(
+        'div',
+        { class: 'merge-section' },
+        h('span', { class: 'status-icon neutral' }, icon('git-pull-request-draft')),
+        h('div', { class: 'text' }, h('h3', {}, 'Esta pull request ainda é um rascunho'), h('p', {}, 'Não dá para fazer merge enquanto ela for rascunho.')),
+        pr.can.update && h('div', { class: 'right' }, h('button', { class: 'btn sm', onClick: () => act('ready', {}, 'Pronta para review.') }, 'Pronta para review')),
+      );
+    }
+    if (pr.mergeState === 'DIRTY' || pr.hasConflict) {
+      return h(
+        'div',
+        { class: 'merge-section' },
+        h('span', { class: 'status-icon danger' }, icon('alert')),
+        h('div', { class: 'text' }, h('h3', {}, 'Esta branch tem conflitos que precisam ser resolvidos'), h('p', {}, `Os conflitos com ${pr.base} precisam ser resolvidos antes do merge.`)),
+        h(
+          'div',
+          { class: 'right' },
+          h('button', { class: 'btn sm claude', onClick: () => askClaude('conflict', pr) }, icon('sparkle-fill'), 'Resolver com Claude'),
+          h('button', { class: 'btn sm', onClick: external(`${pr.url}/conflicts`) }, 'Resolver no GitHub'),
+        ),
+      );
+    }
+    if (pr.mergeState === 'BEHIND') {
+      return h(
+        'div',
+        { class: 'merge-section' },
+        h('span', { class: 'status-icon attention' }, icon('alert')),
+        h('div', { class: 'text' }, h('h3', {}, 'Esta branch está desatualizada em relação à base'), h('p', {}, `Traga as últimas mudanças de ${pr.base} para esta branch.`)),
+        h('div', { class: 'right' }, updateBranchButton(pr)),
+      );
+    }
+    if (pr.mergeState === 'UNKNOWN') {
+      return h('div', { class: 'merge-section' }, h('span', { class: 'status-icon neutral' }, h('span', { class: 'spinner' })), h('div', { class: 'text' }, h('h3', {}, 'Verificando se dá para fazer merge…'), h('p', {}, 'O GitHub ainda está calculando. Recarregue em instantes.')));
+    }
+    return h(
+      'div',
+      { class: 'merge-section' },
+      h('span', { class: 'status-icon success' }, icon('check')),
+      h('div', { class: 'text' }, h('h3', {}, 'Sem conflitos com a branch base'), h('p', {}, 'O merge pode ser feito automaticamente.')),
+      h('div', { class: 'right' }, updateBranchButton(pr, true)),
+    );
+  }
+
+  function updateBranchButton(pr, subtle) {
+    const main = h('button', { class: `btn sm${subtle ? ' invisible' : ''}`, onClick: () => act('updateBranch', {}, 'Branch atualizada com a base (merge).') }, 'Atualizar branch');
+    if (subtle) return main;
+    const more = h(
+      'button',
+      {
+        class: 'btn sm icon-only',
+        title: 'Mais opções',
+        onClick: (event) => {
+          const items = [
+            ['merge', 'Atualizar com merge commit', 'Junta a base nesta branch com um merge commit.'],
+            ['rebase', 'Atualizar com rebase', 'Reaplica os commits desta branch sobre a base (reescreve o histórico).'],
+          ];
+          openPopover(
+            event.currentTarget,
+            h(
+              'div',
+              { class: 'popover' },
+              h('div', { class: 'popover-list' }, items.map(([value, text, help]) => h('div', { class: 'popover-item', onClick: () => act('updateBranch', { rebase: value === 'rebase' }, 'Branch atualizada com a base.') }, h('span', { class: 'info' }, h('strong', {}, text), h('small', {}, help))))),
+            ),
+          );
+        },
+      },
+      icon('chevron-down'),
+    );
+    return h('span', { class: 'btn-group' }, main, more);
+  }
+
+  function mergeAction(pr) {
+    const ui = state.merge;
+    const methods = pr.mergeMethods.length ? pr.mergeMethods : ['merge'];
+    const preferred = state.settings?.mergeMethod;
+    if (!ui.method || !methods.includes(ui.method)) ui.method = methods.includes(preferred) ? preferred : methods.includes(pr.defaultMergeMethod) ? pr.defaultMergeMethod : methods[0];
+    const ready = canMergeNow(pr);
+    const canBypass = !ready && pr.can.mergeAsAdmin && !pr.isDraft && pr.mergeState !== 'DIRTY' && !pr.hasConflict;
+    const nodes = [];
+
+    if (pr.autoMerge) {
+      nodes.push(
+        h(
+          'div',
+          { class: 'row', style: { marginBottom: '12px' } },
+          icon('git-merge', 'fg-success'),
+          h('span', {}, h('strong', {}, 'Auto-merge ativado'), ` por ${pr.autoMerge.by} (${pr.autoMerge.method}). O merge acontece quando os requisitos forem cumpridos.`),
+          pr.can.disableAutoMerge && h('button', { class: 'btn sm', onClick: () => act('disableAutoMerge', {}, 'Auto-merge desativado.') }, 'Desativar auto-merge'),
+        ),
+      );
+    }
+
+    if (ui.confirming) {
+      const owner = pr.headRepo.split('/')[0];
+      const defaults = {
+        merge: [`Merge pull request #${pr.number} from ${owner}/${pr.head}`, pr.title],
+        squash: [`${pr.title} (#${pr.number})`, pr.commitList.map((one) => `* ${one.headline}`).join('\n')],
+        rebase: ['', ''],
+      }[ui.method];
+      const subject = h('input', { type: 'text', value: defaults[0] });
+      const body = h('textarea', { value: defaults[1], rows: 4 });
+      const deleteBranch = h('input', { type: 'checkbox', checked: !pr.isCrossRepository && pr.deleteBranchOnMerge ? false : undefined });
+      const danger = ui.bypass;
+      nodes.push(
+        h(
+          'div',
+          { class: 'merge-confirm' },
+          ui.method !== 'rebase' && h('div', { class: 'field' }, h('label', {}, 'Título do commit'), subject),
+          ui.method !== 'rebase' && h('div', { class: 'field' }, h('label', {}, 'Descrição'), body),
+          ui.method === 'rebase' && h('p', { class: 'muted', style: { margin: 0 } }, `Os ${pr.commitCount} commit(s) desta branch serão reaplicados em ${pr.base}.`),
+          !pr.isCrossRepository && (pr.deleteBranchOnMerge ? h('small', { class: 'muted' }, 'O repositório exclui a branch automaticamente depois do merge.') : h('label', { class: 'check', style: { display: 'flex', gap: '8px', alignItems: 'center' } }, deleteBranch, `Excluir a branch ${pr.head} depois do merge`)),
+          danger && h('div', { class: 'flash error', style: { margin: 0 } }, icon('shield-lock', 'fg-danger'), 'Você vai ignorar as regras da branch (review/checks obrigatórios). Isso fica registrado no GitHub.'),
+          h(
+            'div',
+            { class: 'row' },
+            h(
+              'button',
+              {
+                class: `btn ${danger ? 'danger-solid' : 'primary'}`,
+                onClick: () =>
+                  act(
+                    'merge',
+                    { method: ui.method, admin: ui.bypass, subject: ui.method === 'rebase' ? '' : subject.value.trim(), body: ui.method === 'rebase' ? '' : body.value, deleteBranch: deleteBranch.checked },
+                    `Merge da #${pr.number} feito.`,
+                    { busyText: 'Fazendo merge…' },
+                  ).then((ok) => {
+                    if (ok) state.merge = {};
+                  }),
+              },
+              danger ? 'Confirmar merge ignorando as regras' : `Confirmar ${MERGE_LABEL[ui.method].toLowerCase()}`,
+            ),
+            h(
+              'button',
+              {
+                class: 'btn',
+                onClick: () => {
+                  ui.confirming = false;
+                  renderDetail();
+                },
+              },
+              'Cancelar',
+            ),
+          ),
+        ),
+      );
+      return h('div', { class: 'merge-action' }, nodes);
+    }
+
+    const enabled = ready || (canBypass && ui.bypass);
+    const mainButton = h(
+      'button',
+      {
+        class: `btn ${ui.bypass && !ready ? 'danger-solid' : 'primary'}`,
+        disabled: !enabled,
+        onClick: () => {
+          ui.confirming = true;
+          renderDetail();
+        },
+      },
+      ui.bypass && !ready ? `${MERGE_LABEL[ui.method]} (ignorando regras)` : MERGE_LABEL[ui.method],
+    );
+    const methodButton = h(
+      'button',
+      {
+        class: `btn icon-only ${ui.bypass && !ready ? 'danger-solid' : 'primary'}`,
+        title: 'Escolher o método de merge',
+        disabled: !enabled,
+        onClick: (event) => {
+          openPopover(
+            event.currentTarget,
+            h(
+              'div',
+              { class: 'popover' },
+              h('div', { class: 'popover-head' }, 'Método de merge'),
+              h(
+                'div',
+                { class: 'popover-list' },
+                methods.map((method) =>
+                  h(
+                    'div',
+                    {
+                      class: 'popover-item',
+                      onClick: () => {
+                        ui.method = method;
+                        closePopover();
+                        renderDetail();
+                      },
+                    },
+                    h('span', { class: 'check-slot' }, ui.method === method && icon('check')),
+                    h('span', { class: 'info' }, h('strong', {}, MERGE_LABEL[method]), h('small', { style: { whiteSpace: 'normal' } }, MERGE_HELP[method])),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      },
+      icon('chevron-down'),
+    );
+    nodes.push(
+      h(
+        'div',
+        { class: 'row' },
+        h('span', { class: 'btn-group' }, mainButton, methods.length > 1 && methodButton),
+        !ready && pr.can.enableAutoMerge && !pr.autoMerge && h('button', { class: 'btn', onClick: () => act('merge', { method: ui.method, auto: true }, 'Auto-merge ativado.') }, 'Ativar auto-merge'),
+        !ready && !canBypass && h('span', { class: 'muted', style: { fontSize: '12px' } }, mergeBlockReason(pr)),
+      ),
+    );
+    if (canBypass) {
+      nodes.push(
+        h(
+          'label',
+          { class: 'check bypass' },
+          h('input', {
+            type: 'checkbox',
+            checked: ui.bypass,
+            onChange: (event) => {
+              ui.bypass = event.target.checked;
+              renderDetail();
+            },
+          }),
+          icon('shield-lock'),
+          'Fazer merge sem esperar os requisitos (ignorar as regras da branch)',
+        ),
+      );
+    }
+    return h('div', { class: 'merge-action' }, nodes);
+  }
+
+  function mergeBlockReason(pr) {
+    if (pr.isDraft) return 'Rascunho não pode ter merge.';
+    if (pr.mergeState === 'DIRTY' || pr.hasConflict) return 'Resolva os conflitos primeiro.';
+    if (pr.mergeState === 'BEHIND') return 'A branch precisa estar atualizada com a base.';
+    if (pr.mergeState === 'BLOCKED') return 'Bloqueado pelas regras da branch (review ou check obrigatório).';
+    if (pr.mergeState === 'UNKNOWN') return 'O GitHub ainda está calculando.';
+    return 'Merge indisponível.';
+  }
+
+  function mergeBox(pr) {
+    const deleted = pr.timeline.some((event) => event.type === 'HeadRefDeletedEvent');
+    if (pr.merged) {
+      return h(
+        'div',
+        { class: 'mergebox-wrap' },
+        h('span', { class: 'mergebox-icon done' }, icon('git-merge')),
+        h(
+          'div',
+          { class: 'mergebox done' },
+          h(
+            'div',
+            { class: 'merge-section' },
+            h('div', { class: 'text' }, h('h3', {}, 'Pull request mergeada e fechada'), h('p', {}, pr.mergedBy ? [`${pr.mergedBy.login} fez o merge `, time(pr.mergedAt), '.'] : 'Merge concluído.')),
+            !deleted && !pr.isCrossRepository && pr.can.update && h('div', { class: 'right' }, h('button', { class: 'btn sm', onClick: () => confirmModal({ title: `Excluir a branch ${pr.head}?`, text: 'A branch já entrou na base. Dá para restaurar pelo GitHub.', confirmLabel: 'Excluir branch', tone: 'danger-solid', onConfirm: () => act('deleteBranch', { headRepo: pr.headRepo, head: pr.head }, 'Branch excluída.') }) }, icon('trash'), 'Excluir branch')),
+          ),
+        ),
+      );
+    }
+    if (pr.state === 'CLOSED') {
+      return h(
+        'div',
+        { class: 'mergebox-wrap' },
+        h('span', { class: 'mergebox-icon danger' }, icon('git-pull-request-closed')),
+        h(
+          'div',
+          { class: 'mergebox danger' },
+          h(
+            'div',
+            { class: 'merge-section' },
+            h('div', { class: 'text' }, h('h3', {}, 'Pull request fechada sem merge'), h('p', {}, ['Fechada ', time(pr.closedAt), '.'])),
+            pr.can.reopen && h('div', { class: 'right' }, h('button', { class: 'btn sm', onClick: () => act('reopen', {}, 'Pull request reaberta.') }, 'Reabrir pull request')),
+          ),
+        ),
+      );
+    }
+    const ready = canMergeNow(pr);
+    const tone = ready ? 'success' : pr.mergeState === 'DIRTY' ? 'danger' : 'neutral';
+    return h(
+      'div',
+      { class: 'mergebox-wrap' },
+      h('span', { class: `mergebox-icon ${tone}` }, icon('git-merge')),
+      h('div', { class: `mergebox ${ready ? 'success' : ''}` }, reviewSection(pr), checksSection(pr), conflictSection(pr), mergeAction(pr)),
+    );
+  }
+
+  function composer(pr) {
+    const { tabs, body, area } = writer({ placeholder: 'Deixe um comentário (sai com a sua conta do GitHub)' });
+    const isOpen = pr.state === 'OPEN';
+    const closeButton = h('button', { class: 'btn' }, icon(isOpen ? 'git-pull-request-closed' : 'git-pull-request', isOpen ? 'fg-danger' : 'fg-success'), isOpen ? 'Fechar pull request' : 'Reabrir pull request');
+    const commentButton = h('button', { class: 'btn primary', disabled: true }, 'Comentar');
+    area.addEventListener('input', () => {
+      commentButton.disabled = !area.value.trim();
+      if (isOpen) closeButton.lastChild.textContent = area.value.trim() ? 'Fechar com comentário' : 'Fechar pull request';
+    });
+    const sendComment = () => {
+      if (area.value.trim()) act('comment', { body: area.value.trim() }, 'Comentário enviado.');
+    };
+    commentButton.addEventListener('click', sendComment);
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) sendComment();
+    });
+    closeButton.addEventListener('click', () => {
+      if (!isOpen) return act('reopen', {}, 'Pull request reaberta.');
+      confirmModal({
+        title: `Fechar ${pr.repo} #${pr.number}?`,
+        text: 'A pull request é fechada sem merge. Dá para reabrir depois.',
+        confirmLabel: 'Fechar pull request',
+        tone: 'danger-solid',
+        onConfirm: () => act('close', { body: area.value.trim() }, 'Pull request fechada.'),
+      });
+    });
+    const canToggle = isOpen ? pr.can.close : pr.can.reopen && !pr.merged;
+    return h(
+      'div',
+      { class: 'composer' },
+      avatar(pr.viewer.avatar, 40, pr.viewer.login),
+      h(
+        'div',
+        { class: 'editor' },
+        h('h3', {}, 'Adicionar um comentário'),
+        tabs,
+        body,
+        h(
+          'div',
+          { class: 'write-foot' },
+          h('span', { class: 'hint' }, 'Markdown suportado · Ctrl+Enter envia'),
+          h(
+            'button',
+            {
+              class: 'btn claude',
+              onClick: () => {
+                if (area.value.trim()) askClaude('ask', pr, `melhore este comentário de review antes de eu postar, mantendo o sentido e o tom:\n\n${area.value.trim()}`);
+                else toast('Escreva o comentário primeiro.', 'bad');
+              },
+            },
+            icon('sparkle-fill'),
+            'Melhorar com Claude',
+          ),
+          canToggle && closeButton,
+          commentButton,
+        ),
+      ),
+    );
+  }
+
+  function sideSection(title, onGear, content) {
+    return h(
+      'div',
+      { class: 'side-section' },
+      h('div', { class: 'side-title' }, title, onGear && h('button', { title: `Editar ${title.toLowerCase()}`, onClick: onGear }, icon('gear'))),
+      content,
+    );
+  }
+
+  function sidebar(pr) {
+    const editable = pr.can.update;
+    const reviewerRows = [
+      ...pr.reviews.map((one) => ({ ...one, kind: 'review' })),
+      ...pr.requested.filter((one) => !pr.reviews.some((review) => review.login === one.login)).map((one) => ({ ...one, state: 'REQUESTED', kind: 'request' })),
+    ];
+    const canDismiss = ['ADMIN', 'MAINTAIN', 'WRITE'].includes(pr.permission);
+    return h(
+      'div',
+      { class: 'sidebar' },
+      sideSection(
+        'Revisores',
+        editable && ((event) => metaPicker(event.currentTarget, 'reviewers', pr)),
+        reviewerRows.length
+          ? reviewerRows.map((one) => {
+              const [name, tone, text] = REVIEWER_STATE[one.state] ?? REVIEWER_STATE.COMMENTED;
+              return h(
+                'div',
+                { class: 'side-item', title: `${one.login} ${text}` },
+                one.isTeam ? icon('people', 'fg-muted') : avatar(one.avatar, 20, one.login),
+                h('span', { class: 'name' }, one.login),
+                editable &&
+                  h(
+                    'span',
+                    { class: 'tools' },
+                    one.kind === 'review' && one.login !== pr.viewer.login && h('button', { title: 'Pedir review de novo', onClick: () => act('addReviewer', { login: one.login }, `Review pedida de novo a ${one.login}.`) }, icon('sync')),
+                    one.kind === 'request' && h('button', { title: 'Remover pedido de review', onClick: () => act('removeReviewer', { login: one.login }, `Pedido de review de ${one.login} removido.`) }, icon('x')),
+                    one.kind === 'review' &&
+                      canDismiss &&
+                      ['APPROVED', 'CHANGES_REQUESTED'].includes(one.state) &&
+                      h(
+                        'button',
+                        {
+                          title: 'Descartar esta review',
+                          onClick: () =>
+                            confirmModal({
+                              title: `Descartar a review de ${one.login}?`,
+                              text: 'A review deixa de contar para o merge. O motivo fica visível na PR.',
+                              confirmLabel: 'Descartar review',
+                              tone: 'danger-solid',
+                              withBody: true,
+                              bodyRequired: true,
+                              bodyLabel: 'Motivo',
+                              onConfirm: (message) => act('dismissReview', { reviewId: one.id, message }, 'Review descartada.'),
+                            }),
+                        },
+                        icon('skip'),
+                      ),
+                  ),
+                h('span', { title: text, style: { display: 'inline-flex' } }, icon(name, tone)),
+              );
+            })
+          : h('div', { class: 'side-empty' }, 'Nenhum revisor'),
+        pr.state === 'OPEN' && !pr.isMine && !pr.reviews.some((one) => one.login === pr.viewer.login) && pr.requested.some((one) => one.login === pr.viewer.login) && h('div', { class: 'side-empty', style: { marginTop: '6px' } }, icon('dot-fill', 'fg-attention'), ' Sua review foi pedida.'),
+      ),
+      sideSection(
+        'Responsáveis',
+        editable && ((event) => metaPicker(event.currentTarget, 'assignees', pr)),
+        pr.assignees.length
+          ? pr.assignees.map((one) =>
+              h(
+                'div',
+                { class: 'side-item' },
+                avatar(one.avatar, 20, one.login),
+                h('span', { class: 'name' }, one.login),
+                editable && h('span', { class: 'tools' }, h('button', { title: 'Remover', onClick: () => act('removeAssignee', { login: one.login }, `${one.login} removido dos responsáveis.`) }, icon('x'))),
+              ),
+            )
+          : h('div', { class: 'side-empty' }, 'Ninguém — ', editable && h('a', { href: '#', onClick: (event) => (event.preventDefault(), act('addAssignee', { login: '@me' }, 'Atribuída a você.')) }, 'atribuir a mim')),
+      ),
+      sideSection(
+        'Labels',
+        editable && ((event) => metaPicker(event.currentTarget, 'labels', pr)),
+        pr.labels.length ? h('div', { class: 'side-labels' }, pr.labels.map((one) => label(one, editable ? () => act('removeLabel', { label: one.name }, `Label “${one.name}” removida.`) : undefined))) : h('div', { class: 'side-empty' }, 'Nenhuma'),
+      ),
+      sideSection('Milestone', editable && ((event) => metaPicker(event.currentTarget, 'milestone', pr)), pr.milestone ? h('div', { class: 'side-item' }, icon('milestone', 'fg-muted'), h('span', { class: 'name' }, pr.milestone.title)) : h('div', { class: 'side-empty' }, 'Nenhum')),
+      sideSection(
+        'Desenvolvimento',
+        undefined,
+        pr.issues.length
+          ? pr.issues.map((one) => h('div', { class: 'side-item' }, icon(one.state === 'OPEN' ? 'issue-opened' : 'check-circle-fill', one.state === 'OPEN' ? 'fg-success' : 'fg-done'), h('a', { href: '#', class: 'name', onClick: external(one.url) }, `#${one.number} ${one.title}`)))
+          : h('div', { class: 'side-empty' }, 'Nenhuma issue vinculada. Use “Closes #123” na descrição.'),
+      ),
+      sideSection(
+        'Branches',
+        editable && pr.state === 'OPEN' && ((event) => metaPicker(event.currentTarget, 'base', pr)),
+        h('div', { class: 'side-item' }, h('span', { class: 'muted', style: { width: '36px' } }, 'base'), h('span', { class: 'branch' }, pr.base)),
+        h(
+          'div',
+          { class: 'side-item' },
+          h('span', { class: 'muted', style: { width: '36px' } }, 'head'),
+          h('span', { class: 'branch', title: pr.head }, pr.head),
+          h('span', { class: 'tools', style: { opacity: 1 } }, h('button', { title: 'Copiar o nome da branch', onClick: () => send('copy', { text: pr.head }) }, icon('copy'))),
+        ),
+      ),
+      sideSection(
+        'Ações',
+        undefined,
+        h(
+          'div',
+          { style: { display: 'grid', gap: '6px' } },
+          pr.state === 'OPEN' && pr.can.update && !pr.isDraft && h('a', { href: '#', onClick: (event) => (event.preventDefault(), act('draft', {}, 'Convertida em rascunho.')) }, icon('git-pull-request-draft'), ' Converter em rascunho'),
+          pr.state === 'OPEN' && pr.can.update && pr.isDraft && h('a', { href: '#', onClick: (event) => (event.preventDefault(), act('ready', {}, 'Pronta para review.')) }, icon('eye'), ' Marcar como pronta para review'),
+          h('a', { href: '#', onClick: (event) => (event.preventDefault(), send('copy', { text: `gh pr checkout ${pr.number} -R ${pr.nameWithOwner}` })) }, icon('terminal'), ' Copiar comando de checkout'),
+          h('a', { href: '#', onClick: (event) => (event.preventDefault(), send('copy', { text: pr.url })) }, icon('copy'), ' Copiar link'),
+          h('a', { href: '#', onClick: external(pr.url) }, icon('link-external'), ' Abrir no GitHub'),
+        ),
+      ),
+    );
+  }
+
+  function conversationTab(pr) {
+    const descriptionBox = commentBox({
+      who: { login: pr.author, avatar: pr.avatar },
+      at: pr.createdAt,
+      body: pr.body,
+      url: pr.url,
+      self: pr.isMine,
+      badge: 'Autor',
+      emptyText: 'Nenhuma descrição fornecida.',
+      editable: pr.can.update,
+      onSave: (body) => act('editBody', { body }, 'Descrição atualizada.'),
+    });
+    const events = pr.timeline.map((event) => renderEvent(event, pr)).filter(Boolean);
+    const orphanThreads = pr.threads.filter((thread) => !pr.timeline.some((event) => event.type === 'PullRequestReview' && event.id === thread.reviewId));
+    return h(
+      'div',
+      { class: 'conversation' },
+      h(
+        'div',
+        {},
+        h(
+          'div',
+          { class: 'timeline' },
+          descriptionBox,
+          pr.timelineTotal > pr.timeline.length && h('div', { class: 'event' }, h('span', { class: 'badge-icon' }, icon('history')), h('span', {}, `${pr.timelineTotal - pr.timeline.length} eventos mais antigos ocultos · `, h('a', { href: '#', onClick: external(pr.url) }, 'ver no GitHub'))),
+          events,
+          orphanThreads.length > 0 && h('div', { class: 'review-block' }, h('div', { class: 'event' }, h('span', { class: 'badge-icon' }, icon('comment-discussion')), h('span', {}, `${orphanThreads.length} conversa(s) de review de revisões anteriores`)), orphanThreads.map((thread) => threadView(thread, pr, { showHunk: true }))),
+          mergeBox(pr),
+        ),
+        composer(pr),
+      ),
+      sidebar(pr),
+    );
+  }
+
+  function commitsTab(pr) {
+    if (!pr.commitList.length) return h('div', { class: 'empty-row' }, 'Sem commits.');
+    const days = new Map();
+    for (const commit of [...pr.commitList].reverse()) {
+      const day = new Date(commit.at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(commit);
+    }
+    return h(
+      'div',
+      {},
+      pr.commitCount > pr.commitList.length && h('div', { class: 'flash warn' }, `Mostrando os ${pr.commitList.length} commits mais recentes de ${pr.commitCount}.`),
+      [...days.entries()].map(([day, commits]) =>
+        h(
+          'div',
+          { class: 'commits-day' },
+          h('h3', {}, icon('git-commit'), `Commits em ${day}`),
+          h(
+            'div',
+            { class: 'box' },
+            commits.map((commit) =>
+              h(
+                'div',
+                { class: 'commit-row' },
+                h(
+                  'div',
+                  { class: 'main' },
+                  h('div', { class: 'headline' }, h('a', { href: '#', style: { color: 'inherit' }, title: commit.body ? `${commit.headline}\n\n${commit.body}` : commit.headline, onClick: external(commit.url) }, commit.headline)),
+                  h('div', { class: 'sub' }, avatar(commit.author.avatar, 16, commit.author.login), h('strong', {}, commit.author.login), 'fez commit', time(commit.at)),
+                ),
+                CHECK_ROLLUP[commit.checks] && statusIcon(CHECK_ROLLUP[commit.checks]),
+                h('button', { class: 'btn sm mono', title: 'Copiar o SHA completo', onClick: () => send('copy', { text: commit.sha }) }, commit.short, icon('copy')),
+                h('button', { class: 'btn sm claude icon-only', title: 'Explicar este commit com Claude', onClick: () => askClaude('ask', pr, `explique o commit ${commit.sha} (“${commit.headline}”) desta PR: o que mudou e se há risco.`) }, icon('sparkle-fill')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  function checksTab(pr) {
+    const list = pr.checksList;
+    if (!list.length) return h('div', { class: 'placeholder', style: { height: 'auto', padding: '48px' } }, icon('checklist'), h('h2', {}, 'Nenhum check neste commit'), h('p', {}, 'O repositório não rodou workflows nem status para o último commit.'));
+    const groups = new Map();
+    for (const check of list) {
+      const key = check.group || 'Status externos';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(check);
+    }
+    const allRuns = [...new Set(list.filter((one) => one.runId).map((one) => one.runId))];
+    const failed = list.filter((one) => one.state === 'failed').length;
+    return h(
+      'div',
+      {},
+      h(
+        'div',
+        { class: 'files-toolbar' },
+        h('strong', {}, `${list.length} checks`),
+        h('span', { class: 'muted' }, `${list.filter((one) => one.state === 'ok').length} ok · ${failed} falharam · ${list.filter((one) => one.state === 'running').length} rodando`),
+        h('span', { style: { flex: '1' } }),
+        failed > 0 && h('button', { class: 'btn sm claude solid', onClick: () => askClaude('ci', pr) }, icon('sparkle-fill'), 'Diagnosticar com Claude'),
+        pr.failedRunIds.length > 0 && h('button', { class: 'btn sm', onClick: () => act('rerun', { runIds: pr.failedRunIds }, 'Jobs que falharam rodando de novo.') }, icon('sync'), 'Re-rodar falhos'),
+        allRuns.length > 0 && h('button', { class: 'btn sm', onClick: () => confirmModal({ title: 'Re-rodar todos os workflows?', text: `${allRuns.length} execução(ões) serão disparadas de novo.`, confirmLabel: 'Re-rodar tudo', onConfirm: () => act('rerunAll', { runIds: allRuns }, 'Workflows rodando de novo.') }) }, icon('play'), 'Re-rodar todos'),
+      ),
+      [...groups.entries()].map(([name, checks]) => {
+        const runId = checks.find((one) => one.runId)?.runId;
+        return h(
+          'div',
+          { class: 'checks-group' },
+          h(
+            'div',
+            { class: 'box-header' },
+            icon('workflow'),
+            h('span', { style: { flex: '1' } }, name, checks[0].event && h('span', { class: 'muted' }, ` · ${checks[0].event}`)),
+            h('span', { class: 'muted' }, `${checks.filter((one) => one.state === 'ok').length}/${checks.length} ok`),
+            runId && h('a', { href: '#', onClick: external(`https://github.com/${pr.nameWithOwner}/actions/runs/${runId}`) }, 'Ver execução'),
+          ),
+          checks.map(checkRow),
+        );
+      }),
+    );
+  }
+
+  function parsePatch(patch) {
+    const rows = [];
+    let oldLine = 0;
+    let newLine = 0;
+    for (const line of patch.split('\n')) {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (hunk) {
+        oldLine = Number(hunk[1]);
+        newLine = Number(hunk[2]);
+        rows.push({ kind: 'hunk', text: line });
+      } else if (line.startsWith('+')) {
+        rows.push({ kind: 'add', text: line.slice(1), newLine: newLine++ });
+      } else if (line.startsWith('-')) {
+        rows.push({ kind: 'del', text: line.slice(1), oldLine: oldLine++ });
+      } else if (line.startsWith('\\')) {
+        rows.push({ kind: 'hunk', text: line });
+      } else {
+        rows.push({ kind: 'ctx', text: line.slice(1), oldLine: oldLine++, newLine: newLine++ });
+      }
+    }
+    return rows;
+  }
+
+  function inlineCommentForm(pr, file, rowData, side, line, anchorRow) {
+    const existing = anchorRow.nextElementSibling;
+    if (existing?.classList.contains('comment-form-row')) {
+      existing.querySelector('textarea')?.focus();
+      return;
+    }
+    const { tabs, body, area } = writer({ placeholder: 'Comente nesta linha (sai como comentário de review com a sua conta)', rows: 4 });
+    const formRow = h('tr', { class: 'inline-row comment-form-row' });
+    const submit = () => {
+      if (!area.value.trim()) return;
+      act('lineComment', { body: area.value.trim(), commitId: pr.headOid, path: file.path, line, side }, 'Comentário de linha enviado.', { keepFiles: false });
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit();
+    });
+    formRow.append(
+      h(
+        'td',
+        { colspan: 3 },
+        h(
+          'div',
+          { class: 'editor', style: { maxWidth: '920px' } },
+          tabs,
+          body,
+          h(
+            'div',
+            { class: 'write-foot' },
+            h('span', { class: 'hint' }, `${file.path} · linha ${line} (${side === 'LEFT' ? 'versão antiga' : 'versão nova'})`),
+            h(
+              'button',
+              {
+                class: 'btn sm claude',
+                onClick: () => askClaude('ask', pr, `sobre a linha ${line} de \`${file.path}\` nesta PR (“${rowData.text.trim()}”): ${area.value.trim() || 'explique o que ela faz e se há risco.'}`),
+              },
+              icon('sparkle-fill'),
+              'Perguntar ao Claude',
+            ),
+            h('button', { class: 'btn sm', onClick: () => formRow.remove() }, 'Cancelar'),
+            h('button', { class: 'btn sm primary', onClick: submit }, 'Comentar'),
+          ),
+        ),
+      ),
+    );
+    anchorRow.after(formRow);
+    area.focus();
+  }
+
+  function diffTable(pr, file) {
+    const rows = parsePatch(file.patch);
+    const threads = pr.threads.filter((thread) => thread.path === file.path);
+    const placed = new Set();
+    const table = h('table', { class: 'diff' }, h('colgroup', {}, h('col', { class: 'num' }), h('col', { class: 'num' }), h('col', {})));
+    const tbody = h('tbody');
+    table.append(tbody);
+    const outdated = threads.filter((thread) => thread.outdated || !thread.line);
+    if (outdated.length) {
+      tbody.append(h('tr', { class: 'inline-row' }, h('td', { colspan: 3 }, h('div', { class: 'muted', style: { fontSize: '12px', marginBottom: '4px' } }, 'Comentários em versões anteriores deste arquivo'), outdated.map((thread) => threadView(thread, pr, { showHunk: true, inFile: true })))));
+      outdated.forEach((thread) => placed.add(thread.id));
+    }
+    for (const rowData of rows) {
+      if (rowData.kind === 'hunk') {
+        tbody.append(h('tr', { class: 'hunk' }, h('td', { class: 'num' }), h('td', { class: 'num' }), h('td', { class: 'code' }, rowData.text)));
+        continue;
+      }
+      const side = rowData.kind === 'del' ? 'LEFT' : 'RIGHT';
+      const line = side === 'LEFT' ? rowData.oldLine : rowData.newLine;
+      const sign = { add: '+', del: '-', ctx: ' ' }[rowData.kind];
+      const tr = h('tr', { class: rowData.kind });
+      const addButton = pr.state === 'OPEN' && h('button', { class: 'add-comment', title: 'Comentar nesta linha', onClick: () => inlineCommentForm(pr, file, rowData, side, line, tr) }, icon('plus'));
+      tr.append(h('td', { class: 'num' }, rowData.oldLine ?? ''), h('td', { class: 'num' }, rowData.newLine ?? '', addButton), h('td', { class: 'code', 'data-sign': sign }, rowData.text || ' '));
+      tbody.append(tr);
+      const here = threads.filter((thread) => !placed.has(thread.id) && thread.line === line && (thread.side ?? 'RIGHT') === side);
+      if (here.length) {
+        here.forEach((thread) => placed.add(thread.id));
+        tbody.append(h('tr', { class: 'inline-row' }, h('td', { colspan: 3 }, here.map((thread) => threadView(thread, pr, { inFile: true })))));
+      }
+    }
+    const rest = threads.filter((thread) => !placed.has(thread.id));
+    if (rest.length) tbody.append(h('tr', { class: 'inline-row' }, h('td', { colspan: 3 }, h('div', { class: 'muted', style: { fontSize: '12px', marginBottom: '4px' } }, 'Comentários fora do trecho exibido'), rest.map((thread) => threadView(thread, pr, { showHunk: true, inFile: true })))));
+    return h('div', { class: 'diff-scroll' }, table);
+  }
+
+  function isFileOpen(file, index) {
+    if (state.fileOpen.has(file.path)) return state.fileOpen.get(file.path);
+    return !file.viewed && index < 40 && file.patch.length < 120000;
+  }
+
+  function fileView(pr, file, index) {
+    const open = isFileOpen(file, index);
+    const threadCount = pr.threads.filter((thread) => thread.path === file.path).length;
+    const toggle = () => {
+      state.fileOpen.set(file.path, !open);
+      el.replaceWith(fileView(pr, file, index));
+    };
+    const viewedBox = h('input', { type: 'checkbox', checked: file.viewed });
+    const statusText = { added: 'adicionado', removed: 'removido', renamed: 'renomeado', copied: 'copiado' }[file.status];
+    const el = h(
+      'div',
+      { class: `file${open ? '' : ' collapsed'}`, id: `file-${index}` },
+      h(
+        'div',
+        { class: 'file-header' },
+        h('button', { class: 'btn xs invisible icon-only', title: open ? 'Recolher' : 'Expandir', onClick: toggle }, icon(open ? 'chevron-down' : 'chevron-right')),
+        h('span', { class: 'path', title: file.path, onClick: toggle }, file.previous ? `${file.previous} → ${file.path}` : file.path),
+        statusText && h('span', { class: 'pill-badge' }, statusText),
+        threadCount > 0 && h('span', { class: 'muted', title: 'Conversas de review neste arquivo' }, icon('comment'), ` ${threadCount}`),
+        diffstat(file.additions, file.deletions),
+        h('button', { class: 'btn xs claude icon-only', title: 'Perguntar ao Claude sobre este arquivo', onClick: () => askClaude('ask', pr, `explique o que mudou em \`${file.path}\` nesta PR e se há risco nessa mudança.`) }, icon('sparkle-fill')),
+        h('button', { class: 'btn xs invisible icon-only', title: 'Abrir o arquivo no GitHub', onClick: external(`https://github.com/${pr.headRepo}/blob/${pr.headOid}/${file.path}`) }, icon('link-external')),
+        h(
+          'label',
+          {
+            class: `viewed${file.viewed ? ' on' : ''}`,
+            title: 'Marcar como visto (sincroniza com o GitHub)',
+            onClick: async (event) => {
+              event.preventDefault();
+              const next = !file.viewed;
+              file.viewed = next;
+              state.fileOpen.set(file.path, !next);
+              el.replaceWith(fileView(pr, file, index));
+              updateViewedProgress(pr);
+              try {
+                await call('action', { kind: next ? 'markViewed' : 'unmarkViewed', payload: { variables: { id: pr.id, path: file.path } } });
+              } catch (error) {
+                file.viewed = !next;
+                toast(`Não marquei como visto: ${error.message}`, 'bad');
+              }
+            },
+          },
+          viewedBox,
+          'Visto',
+        ),
+      ),
+      open && (file.patch ? diffTable(pr, file) : h('div', { class: 'file-note' }, 'Diff grande demais ou arquivo binário. ', h('a', { href: '#', onClick: external(`${pr.url}/files`) }, 'Ver no GitHub'))),
+    );
+    return el;
+  }
+
+  let viewedProgressEl;
+
+  function updateViewedProgress(pr) {
+    const files = state.files[pr.url] ?? [];
+    const seen = files.filter((one) => one.viewed).length;
+    viewedProgressEl?.replaceChildren(h('span', { class: 'bar' }, h('span', { style: { width: `${files.length ? (seen / files.length) * 100 : 0}%` } })), `${seen} / ${files.length} arquivos vistos`);
+  }
+
+  function buildTree(files) {
+    const root = { dirs: new Map(), files: [] };
+    files.forEach((file, index) => {
+      const parts = file.path.split('/');
+      let node = root;
+      for (const part of parts.slice(0, -1)) {
+        if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
+        node = node.dirs.get(part);
+      }
+      node.files.push({ name: parts[parts.length - 1], file, index });
+    });
+    return root;
+  }
+
+  function treeView(node, depth) {
+    const nodes = [];
+    for (const [name, child] of [...node.dirs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      let label = name;
+      let current = child;
+      while (current.files.length === 0 && current.dirs.size === 1) {
+        const [[nextName, next]] = [...current.dirs.entries()];
+        label = `${label}/${nextName}`;
+        current = next;
+      }
+      nodes.push(h('div', { class: 'tree-item dir', style: { paddingLeft: `${8 + depth * 12}px` } }, icon('file-directory'), h('span', { class: 'name' }, label)));
+      nodes.push(...treeView(current, depth + 1));
+    }
+    for (const entry of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
+      const tone = { added: 'fg-success', removed: 'fg-danger' }[entry.file.status] ?? '';
+      nodes.push(
+        h(
+          'div',
+          {
+            class: `tree-item${entry.file.viewed ? ' viewed' : ''}`,
+            style: { paddingLeft: `${8 + depth * 12}px` },
+            title: entry.file.path,
+            onClick: () => document.getElementById(`file-${entry.index}`)?.scrollIntoView({ block: 'start' }),
+          },
+          icon('file', tone),
+          h('span', { class: 'name' }, entry.name),
+        ),
+      );
+    }
+    return nodes;
+  }
+
+  function reviewPopover(anchor, pr) {
+    const { tabs, body, area } = writer({ placeholder: 'Deixe um comentário', rows: 6 });
+    const own = pr.isMine;
+    let choice = 'comment';
+    const option = (value, title, help, disabled) =>
+      h(
+        'label',
+        { class: `radio${disabled ? ' disabled' : ''}` },
+        h('input', {
+          type: 'radio',
+          name: 'review-kind',
+          value,
+          disabled,
+          checked: value === choice,
+          onChange: () => {
+            choice = value;
+          },
+        }),
+        h('span', {}, h('strong', {}, title), h('small', {}, help)),
+      );
+    const submit = () => {
+      const text = area.value.trim();
+      if (choice === 'requestChanges' && !text) return toast('Pedir mudanças exige um comentário.', 'bad');
+      if (choice === 'comment' && !text) return toast('Escreva o comentário da review.', 'bad');
+      const kind = { comment: 'reviewComment', approve: 'approve', requestChanges: 'requestChanges' }[choice];
+      const done = { comment: 'Review enviada.', approve: 'Pull request aprovada.', requestChanges: 'Mudanças solicitadas.' }[choice];
+      act(kind, { body: text }, done);
+    };
+    const content = h(
+      'div',
+      { class: 'popover review' },
+      h('div', { class: 'popover-head' }, 'Concluir a review', h('button', { class: 'btn xs invisible icon-only', onClick: closePopover }, icon('x'))),
+      h(
+        'div',
+        { class: 'body' },
+        h('div', { class: 'editor' }, tabs, body),
+        option('comment', 'Comentar', 'Feedback geral, sem aprovar explicitamente.'),
+        option('approve', 'Aprovar', own ? 'Você não pode aprovar a própria pull request.' : 'Feedback e aprovação para o merge.', own),
+        option('requestChanges', 'Pedir mudanças', own ? 'Você não pode pedir mudanças na própria pull request.' : 'Feedback que precisa ser tratado antes do merge.', own),
+      ),
+      h(
+        'div',
+        { class: 'popover-foot' },
+        h('button', { class: 'btn sm claude', onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar com Claude'),
+        h('span', { style: { flex: '1' } }),
+        h('button', { class: 'btn sm primary', onClick: submit }, 'Enviar review'),
+      ),
+    );
+    openPopover(anchor, content);
+  }
+
+  function filesTab(pr) {
+    const files = state.files[pr.url];
+    if (!files) return h('div', { class: 'placeholder', style: { height: 'auto', padding: '48px' } }, h('span', { class: 'spinner' }), h('p', {}, `Carregando ${pr.changedFiles} arquivo(s)…`));
+    const needle = state.fileFilter.trim().toLowerCase();
+    const shown = files.map((file, index) => ({ file, index })).filter(({ file }) => !needle || file.path.toLowerCase().includes(needle));
+    viewedProgressEl = h('span', { class: 'viewed-progress' });
+    const list = h('div', {});
+    const drawList = () => {
+      const filtered = files.map((file, index) => ({ file, index })).filter(({ file }) => !state.fileFilter || file.path.toLowerCase().includes(state.fileFilter.trim().toLowerCase()));
+      list.replaceChildren(...(filtered.length ? filtered.map(({ file, index }) => fileView(pr, file, index)) : [h('div', { class: 'empty-row' }, 'Nenhum arquivo com esse nome.')]));
+      tree.replaceChildren(tree.firstChild, ...treeView(buildTree(filtered.map(({ file }) => file)), 0));
+    };
+    const filterInput = h('input', {
+      type: 'search',
+      placeholder: 'Filtrar arquivos',
+      value: state.fileFilter,
+      onInput: (event) => {
+        state.fileFilter = event.target.value;
+        drawList();
+      },
+    });
+    const tree = h('div', { class: 'file-tree' }, h('div', { class: 'tree-filter' }, filterInput));
+    const setAll = (open) => {
+      files.forEach((file) => state.fileOpen.set(file.path, open));
+      drawList();
+    };
+    const toolbar = h(
+      'div',
+      { class: 'files-toolbar' },
+      h('strong', {}, `${files.length} arquivo(s)`),
+      files.length < pr.changedFiles && h('span', { class: 'fg-attention' }, `(o GitHub limita a ${files.length} de ${pr.changedFiles})`),
+      viewedProgressEl,
+      h('button', { class: 'btn sm invisible', onClick: () => setAll(true) }, icon('unfold'), 'Expandir tudo'),
+      h('button', { class: 'btn sm invisible', onClick: () => setAll(false) }, icon('fold'), 'Recolher tudo'),
+      h('span', { style: { flex: '1' } }),
+      h('button', { class: 'btn sm claude', onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar com Claude'),
+      pr.state === 'OPEN' && h('button', { class: 'btn sm primary', onClick: (event) => reviewPopover(event.currentTarget, pr) }, 'Concluir review', icon('chevron-down')),
+    );
+    drawList();
+    updateViewedProgress(pr);
+    void shown;
+    return h('div', {}, toolbar, h('div', { class: 'files-layout' }, tree, list));
+  }
+
+  function titleBlock(pr) {
+    if (state.editingTitle) {
+      const input = h('input', { type: 'text', value: pr.title });
+      const save = () => {
+        const title = input.value.trim();
+        if (!title || title === pr.title) {
+          state.editingTitle = false;
+          renderDetail();
+          return;
+        }
+        act('editTitle', { title }, 'Título atualizado.').then((ok) => {
+          if (ok) state.editingTitle = false;
+        });
+      };
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') save();
+        if (event.key === 'Escape') {
+          state.editingTitle = false;
+          renderDetail();
+        }
+      });
+      setTimeout(() => input.focus(), 0);
+      return h(
+        'div',
+        { class: 'title-edit' },
+        input,
+        h('button', { class: 'btn', onClick: save }, 'Salvar'),
+        h(
+          'button',
+          {
+            class: 'btn invisible',
+            onClick: () => {
+              state.editingTitle = false;
+              renderDetail();
+            },
+          },
+          'Cancelar',
+        ),
+      );
+    }
+    return h(
+      'div',
+      { class: 'pr-title' },
+      h('h1', {}, pr.title, ' ', h('span', { class: 'number' }, `#${pr.number}`)),
+      h(
+        'div',
+        { class: 'actions' },
+        pr.can.update &&
+          h(
+            'button',
+            {
+              class: 'btn sm',
+              onClick: () => {
+                state.editingTitle = true;
+                renderDetail();
+              },
+            },
+            'Editar',
+          ),
+        h('button', { class: 'btn sm icon-only', title: 'Recarregar', onClick: () => loadDetail() }, state.detailLoading ? h('span', { class: 'spinner' }) : icon('sync')),
+        h('button', { class: 'btn sm icon-only', title: 'Copiar link', onClick: () => send('copy', { text: pr.url }) }, icon('copy')),
+        h('button', { class: 'btn sm', onClick: external(pr.url) }, icon('link-external'), 'GitHub'),
+      ),
+    );
+  }
+
+  function metaLine(pr) {
+    const commits = `${pr.commitCount} commit${pr.commitCount === 1 ? '' : 's'}`;
+    return h(
+      'div',
+      { class: 'pr-meta' },
+      stateBadge(pr),
+      h(
+        'span',
+        {},
+        h('strong', {}, pr.author),
+        pr.merged ? ` fez merge de ${commits} em ` : ` quer fazer merge de ${commits} em `,
+        h('span', { class: 'branch' }, pr.base),
+        ' a partir de ',
+        h('span', { class: 'branch', title: pr.head }, pr.head),
+      ),
+      h('button', { class: 'btn xs invisible icon-only', title: 'Copiar o nome da branch', onClick: () => send('copy', { text: pr.head }) }, icon('copy')),
+      h('span', { class: 'muted' }, '· aberta ', time(pr.createdAt), ' · atualizada ', time(pr.updatedAt)),
+    );
+  }
+
+  function claudeBar(pr) {
+    const failing = ['FAILURE', 'ERROR'].includes(pr.checks);
+    const seg = h('span', { class: 'segmented', title: 'Onde o Claude abre' });
+    const drawSeg = () =>
+      seg.replaceChildren(
+        ...[
+          ['chat', 'Chat aqui'],
+          ['panel', 'Painel'],
+          ['terminal', 'Terminal'],
+        ].map(([value, text]) =>
+          h(
+            'button',
+            {
+              class: claudeTarget() === value ? 'on' : '',
+              onClick: () => {
+                state.target = value;
+                persist();
+                drawSeg();
+              },
+            },
+            text,
+          ),
+        ),
+      );
+    drawSeg();
+    return h(
+      'div',
+      { class: 'claude-bar' },
+      h('span', { class: 'tag' }, icon('sparkle-fill'), 'Claude Code'),
+      h('button', { class: `btn sm${state.chatOpen ? ' claude solid' : ' claude'}`, title: 'Abrir ou fechar o chat ao lado', onClick: () => toggleChat() }, icon('comment-discussion'), state.chatOpen ? 'Fechar chat' : 'Chat'),
+      h('button', { class: 'btn sm claude solid', onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar'),
+      h('button', { class: 'btn sm', onClick: () => askClaude('summary', pr) }, 'Resumir'),
+      failing && h('button', { class: 'btn sm', onClick: () => askClaude('ci', pr) }, 'Diagnosticar CI'),
+      pr.hasConflict && h('button', { class: 'btn sm', onClick: () => askClaude('conflict', pr) }, 'Resolver conflito'),
+      h('button', { class: 'btn sm', onClick: () => askClaude('gitflow', pr) }, 'Git Flow'),
+      h('button', { class: 'btn sm', onClick: () => askClaude('checkout', pr) }, 'Checkout'),
+      h('button', { class: 'btn sm', onClick: () => askQuestion(pr) }, 'Perguntar…'),
+      h('span', { style: { flex: '1' } }),
+      seg,
+    );
+  }
+
+  function chatFor(url) {
+    if (!state.chats[url]) state.chats[url] = { items: [], busy: false, live: '', loaded: false };
+    return state.chats[url];
+  }
+
+  function currentPrRef() {
+    const pr = state.detail ?? allItems().find((one) => one.url === state.selected);
+    return pr ? prRef(pr) : undefined;
+  }
+
+  async function loadChat() {
+    const url = state.selected;
+    const ref = currentPrRef();
+    if (!url || !ref) return renderChat();
+    try {
+      const { history } = await call('chatHistory', { url, pr: ref });
+      const chat = chatFor(url);
+      chat.items = history.items;
+      chat.busy = history.busy;
+      chat.live = history.live;
+      chat.sessionId = history.sessionId;
+      chat.cwd = history.cwd;
+      chat.loaded = true;
+    } catch (error) {
+      toast(`Falha ao carregar o chat: ${error.message}`, 'bad');
+    }
+    if (url === state.selected) renderChat();
+  }
+
+  function toggleChat(open) {
+    state.chatOpen = open ?? !state.chatOpen;
+    persist();
+    if (state.chatOpen && state.selected && !chatFor(state.selected).loaded) loadChat();
+    renderChat();
+    if (state.detail) renderDetail();
+  }
+
+  async function chatSend(pr, text) {
+    const body = text.trim();
+    if (!body) return;
+    state.chatOpen = true;
+    persist();
+    if (state.selected !== pr.url) await select(pr.url);
+    const chat = chatFor(pr.url);
+    chat.busy = true;
+    renderChat();
+    if (state.detail) renderDetail();
+    try {
+      await call('chatSend', { url: pr.url, pr: prRef(pr), text: body });
+    } catch (error) {
+      chat.busy = false;
+      toast(`O chat falhou: ${error.message}`, 'bad');
+      renderChat();
+    }
+  }
+
+  const TOOL_ICON = { Bash: 'terminal', PowerShell: 'terminal', Read: 'file', Write: 'pencil', Edit: 'pencil', MultiEdit: 'pencil', Grep: 'search', Glob: 'search', WebFetch: 'link-external', WebSearch: 'search', Task: 'people', Agent: 'people', Skill: 'sparkle-fill', TodoWrite: 'checklist' };
+
+  function toolSummary(name, input) {
+    if (!input) return '';
+    if (input.command) return input.command;
+    if (input.file_path) return input.file_path;
+    if (input.pattern) return `${input.pattern}${input.path ? ` em ${input.path}` : ''}`;
+    if (input.url) return input.url;
+    if (input.query) return input.query;
+    if (input.description) return input.description;
+    if (input.skill) return `/${input.skill}${input.args ? ` ${input.args}` : ''}`;
+    if (input.prompt) return input.prompt;
+    return JSON.stringify(input).slice(0, 160);
+  }
+
+  function toolItem(item, open) {
+    const state2 = item.result === undefined ? h('span', { class: 'spinner' }) : item.isError ? icon('x-circle-fill', 'fg-danger') : icon('check-circle-fill', 'fg-success');
+    const el = h(
+      'div',
+      { class: `chat-tool${open ? ' open' : ''}` },
+      h(
+        'button',
+        {
+          class: 'chat-tool-head',
+          onClick: () => el.replaceWith(toolItem(item, !open)),
+        },
+        icon(TOOL_ICON[item.name] ?? 'gear', 'fg-muted'),
+        h('strong', {}, item.name),
+        h('span', { class: 'summary', title: toolSummary(item.name, item.input) }, toolSummary(item.name, item.input)),
+        state2,
+      ),
+      open && h('pre', { class: 'chat-pre' }, JSON.stringify(item.input, null, 2)),
+      open && item.result !== undefined && h('pre', { class: `chat-pre${item.isError ? ' bad' : ''}` }, item.result || '(sem saída)'),
+    );
+    return el;
+  }
+
+  function permissionItem(item, url) {
+    const answer = (allow, always) => send('chatPermission', { url, requestId: item.requestId, allow, always });
+    const decided = { allow: ['check', 'fg-success', 'Permitido'], always: ['check', 'fg-success', 'Permitido sempre neste repositório'], deny: ['x', 'fg-danger', 'Negado'] }[item.decided];
+    return h(
+      'div',
+      { class: `chat-permission${item.decided ? ' decided' : ''}` },
+      h('div', { class: 'title' }, icon('shield-lock', 'fg-attention'), h('span', {}, 'O Claude quer usar ', h('strong', {}, item.tool))),
+      item.description && h('div', { class: 'muted' }, item.description),
+      h('pre', { class: 'chat-pre' }, toolSummary(item.tool, item.input) || JSON.stringify(item.input, null, 2)),
+      decided
+        ? h('div', { class: decided[1] }, icon(decided[0]), ` ${decided[2]}`)
+        : h(
+            'div',
+            { class: 'row' },
+            h('button', { class: 'btn sm primary', onClick: () => answer(true, false) }, 'Permitir'),
+            item.canAlways && h('button', { class: 'btn sm', title: 'Grava a regra em .claude/settings.local.json do repositório', onClick: () => answer(true, true) }, 'Sempre neste repositório'),
+            h('button', { class: 'btn sm danger', onClick: () => answer(false, false) }, 'Negar'),
+          ),
+    );
+  }
+
+  function chatItemView(item, url) {
+    switch (item.role) {
+      case 'user':
+        return h('div', { class: 'chat-user' }, md(item.text));
+      case 'assistant':
+        return h('div', { class: 'chat-assistant' }, md(item.text));
+      case 'tool':
+        return toolItem(item, false);
+      case 'permission':
+        return permissionItem(item, url);
+      case 'result': {
+        const seconds = item.ms ? `${Math.round(item.ms / 1000)}s` : '';
+        if (item.isError) return h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` ${item.subtype === 'error_max_turns' ? 'Parou no limite de turnos.' : item.text || 'Terminou com erro.'}`);
+        return h('div', { class: 'chat-note' }, icon('check', 'fg-success'), ` Pronto${seconds ? ` em ${seconds}` : ''}`);
+      }
+      case 'error':
+        return h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` ${item.text}`);
+      default:
+        return undefined;
+    }
+  }
+
+  let liveEl;
+  let liveScheduled = false;
+  let chatScroll;
+
+  function scheduleLive() {
+    if (liveScheduled) return;
+    liveScheduled = true;
+    requestAnimationFrame(() => {
+      liveScheduled = false;
+      const chat = chatFor(state.selected);
+      if (!liveEl) return renderChat();
+      const stick = nearBottom();
+      liveEl.replaceChildren(chat.live ? md(chat.live) : '');
+      liveEl.style.display = chat.live ? '' : 'none';
+      if (stick) scrollChatToBottom();
+    });
+  }
+
+  function nearBottom() {
+    return !chatScroll || chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 80;
+  }
+
+  function scrollChatToBottom() {
+    if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+
+  function renderChat() {
+    layoutEl.classList.toggle('with-chat', Boolean(state.chatOpen && state.selected));
+    if (!state.chatOpen || !state.selected) {
+      chatEl.replaceChildren();
+      liveEl = undefined;
+      chatScroll = undefined;
+      return;
+    }
+    const url = state.selected;
+    const chat = chatFor(url);
+    const pr = state.detail?.url === url ? state.detail : allItems().find((one) => one.url === url);
+    const stick = nearBottom();
+    const previousScroll = chatScroll?.scrollTop;
+    const draft = chatEl.querySelector('textarea')?.value ?? '';
+    const hadFocus = document.activeElement === chatEl.querySelector('textarea');
+
+    const area = h('textarea', { rows: 3, placeholder: chat.busy ? 'O Claude está trabalhando… você pode escrever a próxima mensagem' : 'Pergunte sobre esta PR, peça uma review, uma correção… (Enter envia, Shift+Enter quebra linha)', value: draft });
+    const submit = () => {
+      if (!pr || !area.value.trim() || chat.busy) return;
+      const text = area.value;
+      area.value = '';
+      chatSend(pr, text);
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        submit();
+      }
+    });
+
+    liveEl = h('div', { class: 'chat-assistant live', style: { display: chat.live ? '' : 'none' } }, chat.live ? md(chat.live) : '');
+    const quick = [
+      ['Revisar esta PR', () => pr && askClaude('review', pr)],
+      ['Resumir', () => pr && askClaude('summary', pr)],
+      ['Quais os riscos?', () => pr && chatSend(pr, 'Quais os maiores riscos desta PR? Aponte arquivo e linha.')],
+      ['O que falta para o merge?', () => pr && chatSend(pr, 'O que falta para esta PR poder ter merge (reviews, checks, conflitos)? Use gh pr view e gh pr checks.')],
+    ];
+    chatScroll = h(
+      'div',
+      { class: 'chat-scroll' },
+      !chat.loaded && h('div', { class: 'chat-empty' }, h('span', { class: 'spinner' })),
+      chat.loaded &&
+        chat.items.length === 0 &&
+        h(
+          'div',
+          { class: 'chat-empty' },
+          icon('sparkle-fill'),
+          h('strong', {}, 'Converse com o Claude sobre esta PR'),
+          h('p', {}, 'Roda com a sua conta do Claude Code, na pasta do repositório. Pedidos de ferramenta aparecem aqui para você permitir ou negar.'),
+          h('div', { class: 'chat-quick' }, quick.map(([text, run]) => h('button', { class: 'btn sm', onClick: run }, text))),
+        ),
+      chat.items.map((item) => chatItemView(item, url)),
+      liveEl,
+      chat.busy && !chat.live && h('div', { class: 'chat-note' }, h('span', { class: 'spinner' }), ' Claude trabalhando…'),
+    );
+
+    chatEl.replaceChildren(
+      h(
+        'div',
+        { class: 'chat-head' },
+        icon('sparkle-fill', 'claude-icon'),
+        h('strong', {}, 'Claude'),
+        pr && h('span', { class: 'muted', title: pr.title }, `${pr.repo} #${pr.number}`),
+        h('span', { style: { flex: '1' } }),
+        chat.sessionId && h('button', { class: 'btn xs invisible icon-only', title: 'Continuar esta conversa num terminal', onClick: () => pr && send('chatTerminal', { url, pr: prRef(pr) }) }, icon('terminal')),
+        h(
+          'button',
+          {
+            class: 'btn xs invisible icon-only',
+            title: 'Nova conversa (apaga esta)',
+            onClick: () =>
+              confirmModal({
+                title: 'Começar uma conversa nova?',
+                text: 'A conversa desta PR é apagada do painel e o Claude começa do zero.',
+                confirmLabel: 'Nova conversa',
+                onConfirm: async () => {
+                  closeModal();
+                  await call('chatReset', { url });
+                  state.chats[url] = { items: [], busy: false, live: '', loaded: true };
+                  renderChat();
+                },
+              }),
+          },
+          icon('plus'),
+        ),
+        h('button', { class: 'btn xs invisible icon-only', title: 'Fechar o chat', onClick: () => toggleChat(false) }, icon('x')),
+      ),
+      chat.cwd && h('div', { class: 'chat-cwd', title: chat.cwd }, icon('file-directory'), ` ${chat.cwd}`),
+      chatScroll,
+      h(
+        'div',
+        { class: 'chat-compose' },
+        area,
+        h(
+          'div',
+          { class: 'row' },
+          h('span', { class: 'muted' }, 'Sua conta do Claude Code'),
+          h('span', { style: { flex: '1' } }),
+          chat.busy && h('button', { class: 'btn sm danger', onClick: () => send('chatStop', { url }) }, icon('stop'), 'Parar'),
+          h('button', { class: 'btn sm claude solid', disabled: chat.busy, onClick: submit }, icon('arrow-up'), 'Enviar'),
+        ),
+      ),
+    );
+    if (stick) scrollChatToBottom();
+    else if (previousScroll !== undefined) chatScroll.scrollTop = previousScroll;
+    if (hadFocus) area.focus();
+  }
+
+  function renderDetail() {
+    const scroll = detailEl.scrollTop;
+    if (!state.selected) {
+      detailEl.replaceChildren(h('div', { class: 'placeholder' }, icon('git-pull-request'), h('h2', {}, 'Selecione uma pull request'), h('p', {}, 'Conversa, commits, checks e arquivos aparecem aqui, com as ações do GitHub e do Claude.')));
+      return;
+    }
+    const pr = state.detail;
+    if (!pr) {
+      detailEl.replaceChildren(state.detailError ? h('div', { class: 'detail-inner' }, h('div', { class: 'flash error' }, icon('alert', 'fg-danger'), state.detailError)) : h('div', { class: 'placeholder' }, h('span', { class: 'spinner' }), h('p', {}, 'Carregando a pull request…')));
+      return;
+    }
+    const conversationCount = pr.timeline.filter((event) => event.type === 'IssueComment' || (event.type === 'PullRequestReview' && event.body)).length;
+    const tabs = [
+      ['conversation', 'comment-discussion', 'Conversa', conversationCount + pr.threads.length],
+      ['commits', 'git-commit', 'Commits', pr.commitCount],
+      ['checks', 'checklist', 'Checks', pr.checksList.length],
+      ['files', 'file-diff', 'Arquivos alterados', pr.changedFiles],
+    ];
+    const content = { conversation: conversationTab, commits: commitsTab, checks: checksTab, files: filesTab }[state.tab] ?? conversationTab;
+    detailEl.replaceChildren(
+      h(
+        'div',
+        { class: 'detail-inner' },
+        titleBlock(pr),
+        metaLine(pr),
+        claudeBar(pr),
+        h(
+          'div',
+          { class: 'tabnav' },
+          tabs.map(([id, symbol, text, count]) =>
+            h(
+              'button',
+              {
+                class: `tab${state.tab === id ? ' on' : ''}`,
+                onClick: () => {
+                  state.tab = id;
+                  persist();
+                  renderDetail();
+                  detailEl.scrollTop = 0;
+                  if (id === 'files') loadFiles();
+                },
+              },
+              icon(symbol),
+              text,
+              h('span', { class: 'counter' }, count),
+            ),
+          ),
+          h('span', { class: 'stats' }, diffstat(pr.additions, pr.deletions)),
+        ),
+        content(pr),
+      ),
+    );
+    detailEl.scrollTop = scroll;
+  }
+
+  const FONT_PRESETS = [
+    ['', 'GitHub (padrão)'],
+    ["'Segoe UI', sans-serif", 'Segoe UI'],
+    ['Inter, sans-serif', 'Inter'],
+    ['system-ui, sans-serif', 'Sistema'],
+    ["'JetBrains Mono', monospace", 'JetBrains Mono'],
+    ["'Cascadia Code', monospace", 'Cascadia Code'],
+  ];
+
+  const PROMPT_FIELDS = [
+    ['summaryPrompt', 'Resumir'],
+    ['ciPrompt', 'Diagnosticar CI'],
+    ['gitflowPrompt', 'Git Flow'],
+    ['checkoutPrompt', 'Checkout'],
+    ['conflictPrompt', 'Resolver conflito'],
+  ];
+
+  function openSettings() {
+    const draft = JSON.parse(JSON.stringify(state.settings ?? {}));
+    draft.sections = draft.sections ?? [];
+    draft.reviewPrompts = draft.reviewPrompts ?? {};
+    draft.appearance = draft.appearance ?? {};
+    let tab = 'sources';
+    const content = h('div', { class: 'modal-body' });
+    const nav = h('div', { class: 'subnav' });
+
+    const select = (options, value, onChange) => {
+      const el = h('select', { onChange: (event) => onChange(event.target.value) }, options.map(([optionValue, text]) => h('option', { value: optionValue }, text)));
+      el.value = value;
+      return el;
+    };
+
+    const textField = (title, value, onInput, hint, rows) =>
+      h(
+        'div',
+        { class: 'field' },
+        h('label', {}, title),
+        rows ? h('textarea', { rows, value: value ?? '', onInput: (event) => onInput(event.target.value), style: { minHeight: 'auto' } }) : h('input', { type: 'text', value: value ?? '', onInput: (event) => onInput(event.target.value) }),
+        hint && h('small', {}, hint),
+      );
+
+    const sources = () => [
+      h('p', { class: 'muted', style: { margin: 0 } }, 'Cada fonte vira uma seção da lista. A busca é a do GitHub (o "is:pr is:open" entra sozinho). Junte buscas com || para somar.'),
+      h('p', { class: 'mono muted', style: { margin: 0 } }, 'review-requested:@me · org:minha-org author:@me · repo:dono/repo base:develop · label:urgente || status:failure author:@me'),
+      draft.sections.map((section, index) =>
+        h(
+          'div',
+          { class: 'source-row' },
+          h('input', { type: 'text', value: section.title, placeholder: 'Título', onInput: (event) => (section.title = event.target.value) }),
+          h('textarea', { rows: 2, value: section.query, placeholder: 'Busca do GitHub', onInput: (event) => (section.query = event.target.value) }),
+          h(
+            'span',
+            { class: 'tools' },
+            h('button', { class: 'btn sm icon-only', title: 'Subir', disabled: index === 0, onClick: () => (draft.sections.splice(index - 1, 0, draft.sections.splice(index, 1)[0]), draw()) }, icon('arrow-up')),
+            h('button', { class: 'btn sm icon-only', title: 'Descer', disabled: index === draft.sections.length - 1, onClick: () => (draft.sections.splice(index + 1, 0, draft.sections.splice(index, 1)[0]), draw()) }, icon('arrow-down')),
+            h('button', { class: 'btn sm icon-only danger', title: 'Remover', onClick: () => (draft.sections.splice(index, 1), draw()) }, icon('trash')),
+          ),
+        ),
+      ),
+      h('div', {}, h('button', { class: 'btn sm', onClick: () => (draft.sections.push({ id: `s${Date.now()}`, title: 'Nova fonte', query: 'involves:@me ' }), draw()) }, icon('plus'), 'Adicionar fonte')),
+    ];
+
+    const context = () => [
+      textField(
+        'Contexto extra enviado em todo pedido ao Claude',
+        draft.extraContext,
+        (value) => (draft.extraContext = value),
+        'Ex.: "Responda em pt-BR. Siga o CLAUDE.md do repositório. Não comente na PR sem eu pedir." Aceita ${url}, ${repo}, ${number}, ${title}, ${author}, ${base}, ${head}.',
+        4,
+      ),
+      h(
+        'div',
+        { class: 'grid2' },
+        h('div', { class: 'field' }, h('label', {}, 'Ao clicar numa ação do Claude'), select([['confirm', 'Mostrar o pedido para eu editar'], ['direct', 'Enviar direto']], draft.claudeConfirm === false ? 'direct' : 'confirm', (value) => (draft.claudeConfirm = value === 'confirm'))),
+        h('div', { class: 'field' }, h('label', {}, 'Onde o Claude abre'), select([['chat', 'Chat aqui no painel'], ['panel', 'Painel do Claude Code'], ['terminal', 'Terminal na pasta do repositório']], draft.claudeTarget ?? 'chat', (value) => (draft.claudeTarget = value))),
+        h('div', { class: 'field' }, h('label', {}, 'Modelo do chat'), h('input', { type: 'text', value: draft.chatModel ?? '', placeholder: 'padrão do seu Claude Code (ex.: opus, sonnet)', onInput: (event) => (draft.chatModel = event.target.value.trim()) })),
+        h('div', { class: 'field' }, h('label', {}, 'Permissões do chat'), select([['default', 'Perguntar no painel'], ['acceptEdits', 'Aceitar edições sem perguntar'], ['plan', 'Só planejar (não altera nada)'], ['auto', 'Automático']], draft.chatPermissionMode ?? 'default', (value) => (draft.chatPermissionMode = value))),
+      ),
+      h('div', { class: 'field' }, h('label', {}, 'Comando de review por repositório'), h('small', {}, 'Nome do repositório (sem o dono) → comando. "*" vale para os demais.')),
+      Object.entries(draft.reviewPrompts).map(([repo, command]) =>
+        h(
+          'div',
+          { class: 'source-row' },
+          h('input', { type: 'text', value: repo, onChange: (event) => { const value = draft.reviewPrompts[repo]; delete draft.reviewPrompts[repo]; draft.reviewPrompts[event.target.value] = value; draw(); } }),
+          h('input', { type: 'text', value: command, onInput: (event) => (draft.reviewPrompts[repo] = event.target.value) }),
+          h('span', { class: 'tools' }, h('button', { class: 'btn sm icon-only danger', onClick: () => (delete draft.reviewPrompts[repo], draw()) }, icon('trash'))),
+        ),
+      ),
+      h('div', {}, h('button', { class: 'btn sm', onClick: () => ((draft.reviewPrompts[`repo-${Object.keys(draft.reviewPrompts).length + 1}`] = '/code-review ${url}'), draw()) }, icon('plus'), 'Repositório')),
+      PROMPT_FIELDS.map(([key, title]) => textField(`Pedido: ${title}`, draft[key], (value) => (draft[key] = value), undefined, 3)),
+    ];
+
+    const looks = () => {
+      const look = draft.appearance;
+      const sizeLabel = h('span', { class: 'muted' }, `${look.fontSize ?? 14}px`);
+      return [
+        h(
+          'div',
+          { class: 'grid2' },
+          h('div', { class: 'field' }, h('label', {}, 'Tema'), select([['auto', 'Automático (segue o VS Code)'], ['dark', 'GitHub escuro'], ['light', 'GitHub claro']], look.theme ?? 'auto', (value) => (look.theme = value))),
+          h('div', { class: 'field' }, h('label', {}, 'Densidade'), select([['comfortable', 'Confortável'], ['compact', 'Compacta']], look.density ?? 'comfortable', (value) => (look.density = value))),
+          h('div', { class: 'field' }, h('label', {}, 'Fonte'), select([...FONT_PRESETS, ['__custom', 'Outra…']], FONT_PRESETS.some(([value]) => value === (look.fontFamily ?? '')) ? (look.fontFamily ?? '') : '__custom', (value) => ((look.fontFamily = value === '__custom' ? look.fontFamily : value), draw()))),
+          h('div', { class: 'field' }, h('label', {}, 'Fonte personalizada (CSS font-family)'), h('input', { type: 'text', value: look.fontFamily ?? '', placeholder: "ex.: 'IBM Plex Sans', sans-serif", onInput: (event) => (look.fontFamily = event.target.value) })),
+          h('div', { class: 'field' }, h('label', {}, 'Fonte de código (diff, branches)'), h('input', { type: 'text', value: look.monoFamily ?? '', placeholder: 'padrão: a do GitHub', onInput: (event) => (look.monoFamily = event.target.value) })),
+          h(
+            'div',
+            { class: 'field' },
+            h('label', {}, 'Tamanho do texto'),
+            h('span', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, h('input', { type: 'range', min: '11', max: '20', value: String(look.fontSize ?? 14), onInput: (event) => ((look.fontSize = Number(event.target.value)), (sizeLabel.textContent = `${look.fontSize}px`)) }), sizeLabel),
+          ),
+          h(
+            'div',
+            { class: 'field' },
+            h('label', {}, 'Cor de destaque (links e foco)'),
+            h('span', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, h('input', { type: 'color', value: look.accent || '#4493f8', onInput: (event) => (look.accent = event.target.value), style: { padding: '0', width: '48px', height: '32px' } }), h('button', { class: 'btn sm invisible', onClick: () => ((look.accent = ''), draw()) }, 'usar a do GitHub')),
+          ),
+        ),
+        h('small', { class: 'muted' }, 'As cores seguem a paleta do GitHub (Primer). Só fontes instaladas na máquina funcionam.'),
+      ];
+    };
+
+    const general = () => [
+      h(
+        'div',
+        { class: 'grid2' },
+        h('div', { class: 'field' }, h('label', {}, 'Método de merge preferido'), select([['merge', 'Merge commit'], ['squash', 'Squash and merge'], ['rebase', 'Rebase and merge']], draft.mergeMethod ?? 'merge', (value) => (draft.mergeMethod = value)), h('small', {}, 'Usado quando o repositório permite; senão, o padrão do repositório.')),
+        h('div', { class: 'field' }, h('label', {}, 'Atualizar a lista a cada (minutos)'), h('input', { type: 'number', min: '1', max: '120', value: String(draft.refreshMinutes ?? 5), onInput: (event) => (draft.refreshMinutes = Number(event.target.value)) })),
+      ),
+      h('div', {}, h('button', { class: 'btn sm', onClick: () => send('openSettingsJson') }, icon('gear'), 'Abrir nas Configurações do VS Code')),
+    ];
+
+    const views = { sources: ['Fontes', sources], context: ['Contexto e pedidos', context], looks: ['Aparência', looks], general: ['Geral', general] };
+
+    function draw() {
+      nav.replaceChildren(...Object.entries(views).map(([id, [text]]) => h('button', { class: tab === id ? 'on' : '', onClick: () => ((tab = id), draw()) }, text)));
+      content.replaceChildren(...[views[tab][1]()].flat(Infinity).filter(Boolean));
+    }
+    draw();
+
+    openModal({
+      title: 'Configurar o painel',
+      wide: true,
+      body: h('div', {}, nav, content),
+      footer: [
+        h('button', { class: 'btn invisible left', onClick: async () => { await call('resetSettings', {}); closeModal(); toast('Configurações restauradas.'); refresh(); } }, 'Restaurar padrão'),
+        h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'),
+        h(
+          'button',
+          {
+            class: 'btn primary',
+            onClick: async () => {
+              draft.sections = draft.sections.filter((section) => section.title.trim() && section.query.trim());
+              try {
+                await call('saveSettings', { settings: draft });
+                closeModal();
+                toast('Configurações salvas.');
+                refresh();
+              } catch (error) {
+                toast(error.message, 'bad');
+              }
+            },
+          },
+          'Salvar',
+        ),
+      ],
+    });
+  }
+
+  function refresh(quiet) {
+    if (!quiet) {
+      state.loading = true;
+      renderStatus();
+    }
+    send('refresh');
+  }
+
+  window.addEventListener('message', (event) => {
+    const message = event.data;
+    if (message.requestId && pending.has(message.requestId)) {
+      const { resolve, reject } = pending.get(message.requestId);
+      pending.delete(message.requestId);
+      if (message.type === 'error') reject(new Error(message.message));
+      else resolve(message);
+      return;
+    }
+    switch (message.type) {
+      case 'settings':
+        state.settings = message.settings;
+        applyTheme();
+        if (state.detail) renderDetail();
+        break;
+      case 'chatItem': {
+        const chat = chatFor(message.url);
+        chat.items[message.index] = message.item;
+        if (message.item.role === 'assistant' || message.item.role === 'result') chat.live = '';
+        if (message.url === state.selected) renderChat();
+        break;
+      }
+      case 'chatBusy':
+        chatFor(message.url).busy = message.busy;
+        if (message.url === state.selected) renderChat();
+        break;
+      case 'chatLive':
+        chatFor(message.url).live = message.text;
+        if (message.url === state.selected) scheduleLive();
+        break;
+      case 'loading':
+        state.loading = true;
+        renderStatus();
+        break;
+      case 'board':
+        state.sections = message.sections;
+        state.fetchedAt = message.fetchedAt;
+        state.loading = false;
+        state.boardError = undefined;
+        renderStatus();
+        renderList();
+        break;
+      case 'error':
+        if (message.scope === 'refresh' || message.scope === 'ready') {
+          state.loading = false;
+          state.boardError = message.message;
+          renderStatus();
+          renderList();
+        } else toast(message.message, 'bad');
+        break;
+    }
+  });
+
+  window.addEventListener('keydown', (event) => {
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (event.key === 'Escape') {
+      if (popoverEl) closePopover();
+      else if (modalEl) closeModal();
+    }
+    if (typing || modalEl || popoverEl || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      document.getElementById('search')?.focus();
+    }
+    if (event.key === 'r') refresh();
+    if (event.key === 'j' || event.key === 'k') {
+      const items = state.sections.filter((section) => !state.collapsed.includes(section.id)).flatMap((section) => section.items.filter(visible));
+      const index = items.findIndex((pr) => pr.url === state.selected);
+      const next = items[Math.min(Math.max(index + (event.key === 'j' ? 1 : -1), 0), items.length - 1)];
+      if (next) select(next.url);
+    }
+    const tabKeys = { 1: 'conversation', 2: 'commits', 3: 'checks', 4: 'files' };
+    if (tabKeys[event.key] && state.detail) {
+      state.tab = tabKeys[event.key];
+      persist();
+      renderDetail();
+      if (state.tab === 'files') loadFiles();
+    }
+  });
+
+  app.append(buildHeader(), layoutEl);
+  document.getElementById('app').append(app);
+  renderChips();
+  renderList();
+  renderDetail();
+  renderChat();
+  if (state.selected) loadChat();
+  setInterval(renderStatus, 30000);
+  send('ready');
+  if (state.selected) loadDetail();
+})();

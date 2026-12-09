@@ -2603,3 +2603,9 @@ body.density-compact .comment-body {
     display: none;
   }
 }
+
+.chat-mode {
+  padding: 2px 24px 2px 8px;
+  font-size: 12px;
+  height: 28px;
+}

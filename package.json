@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -315,17 +315,17 @@
         "prClaude.chatPermissionMode": {
           "type": "string",
           "enum": [
+            "auto",
             "default",
             "acceptEdits",
-            "plan",
-            "auto"
+            "plan"
           ],
-          "default": "default",
+          "default": "auto",
           "enumDescriptions": [
+            "Modo automático do Claude Code: roda o que for seguro sem perguntar",
             "Pergunta no painel antes de cada ferramenta que precisa de permissão",
             "Aceita edições de arquivo sem perguntar",
-            "Só planeja, não altera nada",
-            "Modo automático do Claude Code"
+            "Só planeja, não altera nada"
           ],
           "description": "Modo de permissão do chat do painel. Suas regras de permissão do Claude Code continuam valendo."
         },

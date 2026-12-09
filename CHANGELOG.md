@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Chat do Claude começa no modo Auto, como no Claude Code, e o modo troca no próprio chat (Auto, Perguntar antes, Aceitar edições, Só planejar) sem reiniciar a conversa.
+
 ## 1.0.0
 
 Primeira versão pública.

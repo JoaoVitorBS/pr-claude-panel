@@ -2386,6 +2386,33 @@
     if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
   }
 
+  const CHAT_MODES = [
+    ['auto', 'Auto'],
+    ['default', 'Perguntar antes'],
+    ['acceptEdits', 'Aceitar edições'],
+    ['plan', 'Só planejar'],
+  ];
+
+  function chatModeSelect() {
+    const current = state.settings?.chatPermissionMode ?? 'auto';
+    const el = h(
+      'select',
+      {
+        class: 'chat-mode',
+        title: 'Modo de permissão do Claude neste chat (vale também para os outros chats)',
+        onChange: (event) => {
+          const mode = event.target.value;
+          if (state.settings) state.settings.chatPermissionMode = mode;
+          send('chatMode', { mode });
+          toast(`Modo do chat: ${CHAT_MODES.find(([value]) => value === mode)?.[1]}.`);
+        },
+      },
+      CHAT_MODES.map(([value, text]) => h('option', { value }, text)),
+    );
+    el.value = CHAT_MODES.some(([value]) => value === current) ? current : 'auto';
+    return el;
+  }
+
   function renderChat() {
     layoutEl.classList.toggle('with-chat', Boolean(state.chatOpen && state.selected));
     if (!state.chatOpen || !state.selected) {
@@ -2482,7 +2509,7 @@
         h(
           'div',
           { class: 'row' },
-          h('span', { class: 'muted' }, 'Sua conta do Claude Code'),
+          chatModeSelect(),
           h('span', { style: { flex: '1' } }),
           chat.busy && h('button', { class: 'btn sm danger', onClick: () => send('chatStop', { url }) }, icon('stop'), 'Parar'),
           h('button', { class: 'btn sm claude solid', disabled: chat.busy, onClick: submit }, icon('arrow-up'), 'Enviar'),
@@ -2625,7 +2652,7 @@
         h('div', { class: 'field' }, h('label', {}, 'Ao clicar numa ação do Claude'), select([['confirm', 'Mostrar o pedido para eu editar'], ['direct', 'Enviar direto']], draft.claudeConfirm === false ? 'direct' : 'confirm', (value) => (draft.claudeConfirm = value === 'confirm'))),
         h('div', { class: 'field' }, h('label', {}, 'Onde o Claude abre'), select([['chat', 'Chat aqui no painel'], ['panel', 'Painel do Claude Code'], ['terminal', 'Terminal na pasta do repositório']], draft.claudeTarget ?? 'chat', (value) => (draft.claudeTarget = value))),
         h('div', { class: 'field' }, h('label', {}, 'Modelo do chat'), h('input', { type: 'text', value: draft.chatModel ?? '', placeholder: 'padrão do seu Claude Code (ex.: opus, sonnet)', onInput: (event) => (draft.chatModel = event.target.value.trim()) })),
-        h('div', { class: 'field' }, h('label', {}, 'Permissões do chat'), select([['default', 'Perguntar no painel'], ['acceptEdits', 'Aceitar edições sem perguntar'], ['plan', 'Só planejar (não altera nada)'], ['auto', 'Automático']], draft.chatPermissionMode ?? 'default', (value) => (draft.chatPermissionMode = value))),
+        h('div', { class: 'field' }, h('label', {}, 'Permissões do chat'), select([['auto', 'Auto (roda o que for seguro sem perguntar)'], ['default', 'Perguntar antes'], ['acceptEdits', 'Aceitar edições sem perguntar'], ['plan', 'Só planejar (não altera nada)']], draft.chatPermissionMode ?? 'auto', (value) => (draft.chatPermissionMode = value))),
       ),
       h('div', { class: 'field' }, h('label', {}, 'Comando de review por repositório'), h('small', {}, 'Nome do repositório (sem o dono) → comando. "*" vale para os demais.')),
       Object.entries(draft.reviewPrompts).map(([repo, command]) =>

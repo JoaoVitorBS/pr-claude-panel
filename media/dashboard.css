@@ -2609,3 +2609,85 @@ body.density-compact .comment-body {
   font-size: 12px;
   height: 28px;
 }
+
+.github-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.github-bar .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 0.93em;
+  margin-right: 4px;
+}
+
+.chat-compose {
+  position: relative;
+}
+
+.chat-compose .row select {
+  padding: 2px 24px 2px 8px;
+  font-size: 12px;
+  height: 28px;
+  max-width: 150px;
+}
+
+.slash-menu {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% - 4px);
+  max-height: 340px;
+  overflow-y: auto;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  z-index: 30;
+  padding: 4px 0;
+}
+
+.slash-menu .group {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.slash-menu .entry {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.slash-menu .entry.on,
+.slash-menu .entry:hover {
+  background: var(--accent-subtle);
+}
+
+.slash-menu .entry strong {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.slash-menu .entry span {
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

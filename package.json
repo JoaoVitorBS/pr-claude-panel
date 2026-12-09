@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",

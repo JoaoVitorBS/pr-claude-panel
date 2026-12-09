@@ -31,7 +31,7 @@ Painel de pull requests do GitHub dentro do VS Code, no layout e nas cores do pr
 - **Atalhos do Claude**: revisar, resumir, diagnosticar CI, resolver conflito, checkout, perguntar sobre um arquivo, uma linha, um commit ou um comentário de review, e melhorar um comentário antes de postar.
 - **Configurar**: fontes, contexto extra enviado em todo pedido, comando de review por repositório, texto de cada ação, modelo e permissões do chat, tema (segue o VS Code, GitHub escuro ou claro), fonte, tamanho, densidade e cor de destaque.
 
-Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam de aba, `Esc` fecha.
+Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam de aba, `a` aprova, `x` pede mudanças, `c` comenta, `m` faz merge, `Esc` fecha. No chat, `/` abre o menu de comandos e skills do repositório, modo e modelo.
 
 ![Arquivos alterados](images/files.png)
 

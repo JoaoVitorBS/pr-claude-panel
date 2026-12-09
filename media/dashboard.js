@@ -2182,6 +2182,115 @@
     );
   }
 
+  function quickReview(pr, kind) {
+    const titles = { approve: `Aprovar ${pr.repo} #${pr.number}`, requestChanges: `Pedir mudanças em ${pr.repo} #${pr.number}`, comment: `Comentar em ${pr.repo} #${pr.number}` };
+    const labels = { approve: 'Aprovar', requestChanges: 'Pedir mudanças', comment: 'Comentar' };
+    const done = { approve: 'Pull request aprovada.', requestChanges: 'Mudanças solicitadas.', comment: 'Comentário enviado.' };
+    const required = kind !== 'approve';
+    const { tabs, body, area } = writer({ placeholder: required ? 'Obrigatório' : 'Comentário opcional', rows: 6 });
+    const go = () => {
+      const text = area.value.trim();
+      if (required && !text) return area.focus();
+      act(kind, { body: text }, done[kind]);
+    };
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go();
+    });
+    openModal({
+      title: titles[kind],
+      wide: true,
+      body: h('div', { class: 'modal-body' }, h('div', { class: 'editor' }, tabs, body), h('small', { class: 'muted' }, 'Sai com a sua conta do GitHub. Ctrl+Enter envia.')),
+      footer: [
+        h('button', { class: 'btn claude left', onClick: () => (area.value.trim() ? askClaude('ask', pr, `melhore este texto de review antes de eu postar, mantendo o sentido:\n\n${area.value.trim()}`) : toast('Escreva o texto primeiro.', 'bad')) }, icon('sparkle-fill'), 'Melhorar com Claude'),
+        h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'),
+        h('button', { class: `btn ${kind === 'requestChanges' ? 'danger-solid' : 'primary'}`, onClick: go }, labels[kind]),
+      ],
+    });
+    area.focus();
+  }
+
+  function quickMerge(pr) {
+    const methods = pr.mergeMethods.length ? pr.mergeMethods : ['merge'];
+    const preferred = state.settings?.mergeMethod;
+    let method = methods.includes(preferred) ? preferred : methods.includes(pr.defaultMergeMethod) ? pr.defaultMergeMethod : methods[0];
+    const ready = canMergeNow(pr);
+    const canBypass = !ready && pr.can.mergeAsAdmin && !pr.isDraft && pr.mergeState !== 'DIRTY' && !pr.hasConflict;
+    const owner = pr.headRepo.split('/')[0];
+    const subject = h('input', { type: 'text' });
+    const body = h('textarea', { rows: 4 });
+    const fill = () => {
+      subject.value = method === 'squash' ? `${pr.title} (#${pr.number})` : `Merge pull request #${pr.number} from ${owner}/${pr.head}`;
+      body.value = method === 'squash' ? pr.commitList.map((one) => `* ${one.headline}`).join('\n') : pr.title;
+    };
+    fill();
+    const methodSelect = h(
+      'select',
+      {
+        onChange: (event) => {
+          method = event.target.value;
+          fill();
+          texts.style.display = method === 'rebase' ? 'none' : '';
+        },
+      },
+      methods.map((one) => h('option', { value: one }, MERGE_LABEL[one])),
+    );
+    methodSelect.value = method;
+    const texts = h('div', { style: { display: 'grid', gap: '14px' } }, h('div', { class: 'field' }, h('label', {}, 'Título do commit'), subject), h('div', { class: 'field' }, h('label', {}, 'Descrição'), body));
+    const bypass = h('input', { type: 'checkbox' });
+    const deleteBranch = h('input', { type: 'checkbox' });
+    const confirmButton = h('button', { class: 'btn primary', disabled: !ready }, 'Confirmar merge');
+    const syncButton = () => {
+      confirmButton.disabled = !(ready || bypass.checked);
+      confirmButton.className = `btn ${bypass.checked ? 'danger-solid' : 'primary'}`;
+      confirmButton.textContent = bypass.checked ? 'Confirmar merge ignorando as regras' : 'Confirmar merge';
+    };
+    bypass.addEventListener('change', syncButton);
+    confirmButton.addEventListener('click', () =>
+      act('merge', { method, admin: bypass.checked, subject: method === 'rebase' ? '' : subject.value.trim(), body: method === 'rebase' ? '' : body.value, deleteBranch: deleteBranch.checked }, `Merge da #${pr.number} feito.`, { busyText: 'Fazendo merge…' }),
+    );
+    openModal({
+      title: `Merge de ${pr.repo} #${pr.number}`,
+      wide: true,
+      body: h(
+        'div',
+        { class: 'modal-body' },
+        h('p', {}, h('span', { class: 'branch' }, pr.head), ' entra em ', h('span', { class: 'branch' }, pr.base), ` (${pr.commitCount} commit${pr.commitCount === 1 ? '' : 's'}).`),
+        !ready && h('div', { class: `flash ${canBypass ? 'warn' : 'error'}`, style: { margin: 0 } }, icon('alert'), mergeBlockReason(pr)),
+        h('div', { class: 'field' }, h('label', {}, 'Método'), methodSelect),
+        texts,
+        !pr.isCrossRepository && !pr.deleteBranchOnMerge && h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, deleteBranch, `Excluir a branch ${pr.head} depois do merge`),
+        canBypass && h('label', { class: 'fg-danger', style: { display: 'flex', gap: '8px', alignItems: 'center' } }, bypass, icon('shield-lock'), 'Fazer merge sem esperar os requisitos (ignorar as regras da branch)'),
+      ),
+      footer: [
+        !ready && pr.can.enableAutoMerge && !pr.autoMerge && h('button', { class: 'btn left', onClick: () => act('merge', { method, auto: true }, 'Auto-merge ativado.') }, 'Ativar auto-merge'),
+        h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'),
+        confirmButton,
+      ],
+    });
+    syncButton();
+  }
+
+  function githubBar(pr) {
+    if (pr.state !== 'OPEN') return undefined;
+    const ready = canMergeNow(pr);
+    const canBypass = !ready && pr.can.mergeAsAdmin && !pr.isDraft && pr.mergeState !== 'DIRTY' && !pr.hasConflict;
+    const canReview = !pr.isMine;
+    return h(
+      'div',
+      { class: 'github-bar' },
+      h('span', { class: 'tag' }, icon('git-pull-request'), 'GitHub'),
+      canReview && h('button', { class: 'btn sm', title: 'Aprovar (a)', onClick: () => quickReview(pr, 'approve') }, icon('check', 'fg-success'), 'Aprovar'),
+      canReview && h('button', { class: 'btn sm', title: 'Pedir mudanças (x)', onClick: () => quickReview(pr, 'requestChanges') }, icon('file-diff', 'fg-danger'), 'Pedir mudanças'),
+      h('button', { class: 'btn sm', title: 'Comentar (c)', onClick: () => quickReview(pr, 'comment') }, icon('comment'), 'Comentar'),
+      (ready || canBypass) && h('button', { class: `btn sm ${ready ? 'primary' : 'danger'}`, title: 'Merge (m)', onClick: () => quickMerge(pr) }, icon('git-merge'), ready ? 'Merge' : 'Merge (ignorar regras)'),
+      pr.mergeState === 'BEHIND' && h('button', { class: 'btn sm', onClick: () => act('updateBranch', {}, 'Branch atualizada com a base.') }, icon('sync'), 'Atualizar branch'),
+      pr.failedRunIds.length > 0 && h('button', { class: 'btn sm', onClick: () => act('rerun', { runIds: pr.failedRunIds }, 'Jobs que falharam rodando de novo.') }, icon('sync'), 'Re-rodar CI'),
+      pr.isDraft && pr.can.update && h('button', { class: 'btn sm', onClick: () => act('ready', {}, 'Pronta para review.') }, icon('eye'), 'Pronta para review'),
+      h('span', { style: { flex: '1' } }),
+      h('span', { class: 'muted', style: { fontSize: '12px' } }, ready ? 'Pronta para merge' : mergeBlockReason(pr)),
+    );
+  }
+
   function claudeBar(pr) {
     const failing = ['FAILURE', 'ERROR'].includes(pr.checks);
     const seg = h('span', { class: 'segmented', title: 'Onde o Claude abre' });
@@ -2250,6 +2359,20 @@
     } catch (error) {
       toast(`Falha ao carregar o chat: ${error.message}`, 'bad');
     }
+    if (url === state.selected) renderChat();
+    loadChatInfo(url, ref);
+  }
+
+  async function loadChatInfo(url, ref) {
+    const chat = chatFor(url);
+    if (chat.info || chat.infoLoading) return;
+    chat.infoLoading = true;
+    try {
+      chat.info = (await call('chatInfo', { url, pr: ref })).info;
+    } catch {
+      chat.info = undefined;
+    }
+    chat.infoLoading = false;
     if (url === state.selected) renderChat();
   }
 
@@ -2413,6 +2536,175 @@
     return el;
   }
 
+  function chatModelSelect(chat) {
+    const models = chat.info?.models ?? [];
+    if (!models.length) return undefined;
+    const el = h(
+      'select',
+      {
+        title: 'Modelo do Claude neste chat',
+        onChange: (event) => {
+          const model = event.target.value;
+          for (const one of Object.values(state.chats)) if (one.info) one.info.model = model;
+          send('chatModel', { model });
+          toast(`Modelo: ${models.find((one) => one.value === model)?.label ?? model}.`);
+        },
+      },
+      models.map((one) => h('option', { value: one.value, title: one.description }, one.label)),
+    );
+    el.value = models.some((one) => one.value === chat.info.model) ? chat.info.model : models[0].value;
+    return el;
+  }
+
+  function slashMenu(area, chat, pr, url) {
+    const el = h('div', { class: 'slash-menu', style: { display: 'none' } });
+    let entries = [];
+    let active = 0;
+    let token;
+
+    const actions = () => [
+      { group: 'Conversa', label: '/clear', text: 'Nova conversa (apaga esta)', run: () => el.closest('.chat')?.querySelector('[title^="Nova conversa"]')?.click() },
+      ...(pr ? [{ group: 'Conversa', label: '/terminal', text: 'Continuar esta conversa num terminal', run: () => send('chatTerminal', { url, pr: prRef(pr) }) }] : []),
+      ...CHAT_MODES.map(([value, text]) => ({
+        group: 'Modo',
+        label: `/modo ${text.toLowerCase()}`,
+        text: value === (state.settings?.chatPermissionMode ?? 'auto') ? 'atual' : '',
+        run: () => {
+          if (state.settings) state.settings.chatPermissionMode = value;
+          send('chatMode', { mode: value });
+          toast(`Modo do chat: ${text}.`);
+          renderChat();
+        },
+      })),
+      ...(chat.info?.models ?? []).map((model) => ({
+        group: 'Modelo',
+        label: `/modelo ${model.label}`,
+        text: model.value === chat.info.model ? 'atual' : model.description,
+        run: () => {
+          for (const one of Object.values(state.chats)) if (one.info) one.info.model = model.value;
+          send('chatModel', { model: model.value });
+          toast(`Modelo: ${model.label}.`);
+          renderChat();
+        },
+      })),
+    ];
+
+    const commands = () =>
+      (chat.info?.commands ?? []).map((command) => ({
+        group: 'Comandos e skills',
+        label: `/${command.name}`,
+        text: command.hint ? `${command.hint} · ${command.description}` : command.description,
+        insert: `/${command.name} `,
+      }));
+
+    function close() {
+      el.style.display = 'none';
+      token = undefined;
+    }
+
+    function choose(entry) {
+      if (!entry || !token) return;
+      if (entry.insert) {
+        const value = area.value;
+        area.value = value.slice(0, token.start) + entry.insert + value.slice(token.end);
+        const caret = token.start + entry.insert.length;
+        area.setSelectionRange(caret, caret);
+        area.focus();
+      } else {
+        area.value = area.value.slice(0, token.start) + area.value.slice(token.end);
+        entry.run();
+      }
+      close();
+    }
+
+    function draw() {
+      const nodes = [];
+      let lastGroup;
+      entries.forEach((entry, index) => {
+        if (entry.group !== lastGroup) {
+          nodes.push(h('div', { class: 'group' }, entry.group));
+          lastGroup = entry.group;
+        }
+        nodes.push(
+          h(
+            'div',
+            {
+              class: `entry${index === active ? ' on' : ''}`,
+              onMousedown: (event) => {
+                event.preventDefault();
+                choose(entry);
+              },
+            },
+            h('strong', {}, entry.label),
+            entry.text && h('span', { title: entry.text }, entry.text),
+          ),
+        );
+      });
+      if (!chat.info) nodes.push(h('div', { class: 'group' }, chat.infoLoading ? 'Carregando os comandos…' : 'Comandos indisponíveis'));
+      el.replaceChildren(...nodes);
+      el.querySelector('.entry.on')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function update() {
+      const caret = area.selectionStart;
+      const before = area.value.slice(0, caret);
+      const match = /(^|\s)\/([^\s/]*)$/.exec(before);
+      if (!match) return close();
+      const query = match[2].toLowerCase();
+      token = { start: caret - match[2].length - 1, end: caret };
+      const all = [...actions(), ...commands()];
+      const score = (entry) => {
+        const name = entry.label.slice(1).toLowerCase();
+        if (!query) return 1;
+        if (name.startsWith(query)) return 3;
+        if (name.includes(query)) return 2;
+        if ((entry.text ?? '').toLowerCase().includes(query)) return 1;
+        return 0;
+      };
+      entries = all
+        .map((entry, index) => ({ entry, index, score: score(entry) }))
+        .filter((one) => one.score > 0)
+        .sort((a, b) => b.score - a.score || a.index - b.index)
+        .slice(0, 60)
+        .map((one) => one.entry);
+      const groupOrder = ['Comandos e skills', 'Conversa', 'Modo', 'Modelo'];
+      if (query) entries.sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group));
+      active = 0;
+      if (!entries.length && chat.info) return close();
+      el.style.display = '';
+      draw();
+    }
+
+    area.addEventListener('input', update);
+    area.addEventListener('click', update);
+    area.addEventListener('blur', () => setTimeout(close, 150));
+
+    return {
+      el,
+      handleKey(event) {
+        if (el.style.display === 'none') return false;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          active = (active + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % Math.max(entries.length, 1);
+          draw();
+          return true;
+        }
+        if ((event.key === 'Enter' || event.key === 'Tab') && entries.length) {
+          event.preventDefault();
+          choose(entries[active]);
+          return true;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          return true;
+        }
+        return false;
+      },
+    };
+  }
+
   function renderChat() {
     layoutEl.classList.toggle('with-chat', Boolean(state.chatOpen && state.selected));
     if (!state.chatOpen || !state.selected) {
@@ -2436,7 +2728,9 @@
       area.value = '';
       chatSend(pr, text);
     };
+    const slash = slashMenu(area, chat, pr, url);
     area.addEventListener('keydown', (event) => {
+      if (slash.handleKey(event)) return;
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         submit();
@@ -2493,6 +2787,7 @@
                   await call('chatReset', { url });
                   state.chats[url] = { items: [], busy: false, live: '', loaded: true };
                   renderChat();
+                  if (pr) loadChatInfo(url, prRef(pr));
                 },
               }),
           },
@@ -2505,10 +2800,12 @@
       h(
         'div',
         { class: 'chat-compose' },
+        slash.el,
         area,
         h(
           'div',
           { class: 'row' },
+          chatModelSelect(chat),
           chatModeSelect(),
           h('span', { style: { flex: '1' } }),
           chat.busy && h('button', { class: 'btn sm danger', onClick: () => send('chatStop', { url }) }, icon('stop'), 'Parar'),
@@ -2546,6 +2843,7 @@
         { class: 'detail-inner' },
         titleBlock(pr),
         metaLine(pr),
+        githubBar(pr),
         claudeBar(pr),
         h(
           'div',
@@ -2822,6 +3120,13 @@
       const index = items.findIndex((pr) => pr.url === state.selected);
       const next = items[Math.min(Math.max(index + (event.key === 'j' ? 1 : -1), 0), items.length - 1)];
       if (next) select(next.url);
+    }
+    const pr = state.detail;
+    if (pr && pr.state === 'OPEN') {
+      if (event.key === 'a' && !pr.isMine) return quickReview(pr, 'approve');
+      if (event.key === 'x' && !pr.isMine) return quickReview(pr, 'requestChanges');
+      if (event.key === 'c') return quickReview(pr, 'comment');
+      if (event.key === 'm' && (canMergeNow(pr) || pr.can.mergeAsAdmin)) return quickMerge(pr);
     }
     const tabKeys = { 1: 'conversation', 2: 'commits', 3: 'checks', 4: 'files' };
     if (tabKeys[event.key] && state.detail) {

@@ -2590,6 +2590,12 @@
     return el;
   }
 
+  function modelLabel(label) {
+    return String(label ?? '')
+      .replace(/^Default (recommended)/i, 'Padrão (recomendado)')
+      .replace(/^Default/i, 'Padrão');
+  }
+
   function chatModelSelect(chat) {
     const models = chat.info?.models ?? [];
     if (!models.length) return undefined;
@@ -2601,10 +2607,10 @@
           const model = event.target.value;
           for (const one of Object.values(state.chats)) if (one.info) one.info.model = model;
           send('chatModel', { model });
-          toast(`Modelo: ${models.find((one) => one.value === model)?.label ?? model}.`);
+          toast(`Modelo: ${modelLabel(models.find((one) => one.value === model)?.label ?? model)}.`);
         },
       },
-      models.map((one) => h('option', { value: one.value, title: one.description }, one.label)),
+      models.map((one) => h('option', { value: one.value, title: one.description }, modelLabel(one.label))),
     );
     el.value = models.some((one) => one.value === chat.info.model) ? chat.info.model : models[0].value;
     return el;

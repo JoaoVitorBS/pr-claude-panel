@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -488,6 +488,11 @@
             ]
           },
           "markdownDescription": "Categorias da árvore de PRs na barra lateral, repetidas para cada repositório aberto. `query` é uma busca do GitHub; variáveis `${owner}`, `${repository}`, `${user}` e `${today-3d}`; `default` lista todas as abertas do repositório. Sem valor seu, a árvore usa o `githubPullRequests.queries` da extensão oficial, se existir."
+        },
+        "prClaude.responseLanguage": {
+          "type": "string",
+          "default": "pt-BR",
+          "markdownDescription": "Idioma das respostas do Claude (chat do painel, painel do Claude Code e terminal), inclusive de comandos e skills com relatório em inglês, como `/code-review`. Vazio deixa o Claude decidir."
         }
       }
     },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Respostas do Claude sempre em pt-BR, inclusive de comandos com relatório em inglês como `/code-review`; idioma configurável em `prClaude.responseLanguage`.
+- "Default (recommended)" do seletor de modelo aparece como "Padrão (recomendado)".
+
 ## 1.2.0
 
 - Árvore de PRs própria na barra lateral (ícone de pull request): categorias por repositório aberto, configuráveis em `prClaude.tree.queries`, no mesmo formato do `githubPullRequests.queries`. Clicar numa PR abre o painel; a cor do ícone mostra o CI. Substitui a árvore da extensão GitHub Pull Requests.

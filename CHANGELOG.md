@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Árvore de PRs própria na barra lateral (ícone de pull request): categorias por repositório aberto, configuráveis em `prClaude.tree.queries`, no mesmo formato do `githubPullRequests.queries`. Clicar numa PR abre o painel; a cor do ícone mostra o CI. Substitui a árvore da extensão GitHub Pull Requests.
+
 ## 1.1.0
 
 - Notificações de PR do GitHub (review pedida, menção, comentário, CI, atividade nas suas PRs): popup no VS Code com "Abrir no painel", notificação do sistema quando o VS Code não está em foco e um sino no painel com a lista e "marcar como lida".

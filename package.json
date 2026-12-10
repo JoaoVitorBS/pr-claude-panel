@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -101,6 +101,28 @@
         "command": "prClaude.checkNotifications",
         "title": "Verificar notificações de PR agora",
         "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.refreshTree",
+        "title": "Atualizar",
+        "category": "PR com Claude",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "prClaude.openPull",
+        "title": "Abrir no painel",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.openPullOnGithub",
+        "title": "Abrir no GitHub",
+        "category": "PR com Claude",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "prClaude.copyPullUrl",
+        "title": "Copiar a URL",
+        "category": "PR com Claude"
       }
     ],
     "submenus": [
@@ -121,6 +143,31 @@
           "submenu": "prClaude.menu",
           "when": "view == pr:github && viewItem =~ /^pullrequest/",
           "group": "0_claude@0"
+        },
+        {
+          "command": "prClaude.review",
+          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "group": "inline@0"
+        },
+        {
+          "command": "prClaude.openPullOnGithub",
+          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "group": "inline@1"
+        },
+        {
+          "submenu": "prClaude.menu",
+          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "group": "0_claude@0"
+        },
+        {
+          "command": "prClaude.openPullOnGithub",
+          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "group": "1_open@1"
+        },
+        {
+          "command": "prClaude.copyPullUrl",
+          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "group": "1_open@2"
         }
       ],
       "view/title": [
@@ -138,6 +185,16 @@
           "submenu": "prClaude.menu",
           "when": "view == prStatus:github || view == github:activePullRequest",
           "group": "navigation@91"
+        },
+        {
+          "command": "prClaude.openDashboard",
+          "when": "view == prClaude.tree",
+          "group": "navigation@0"
+        },
+        {
+          "command": "prClaude.refreshTree",
+          "when": "view == prClaude.tree",
+          "group": "navigation@1"
         }
       ],
       "prClaude.menu": [
@@ -168,6 +225,20 @@
         {
           "command": "prClaude.copyPrompt",
           "group": "4_copy@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "prClaude.openPull",
+          "when": "false"
+        },
+        {
+          "command": "prClaude.openPullOnGithub",
+          "when": "false"
+        },
+        {
+          "command": "prClaude.copyPullUrl",
+          "when": "false"
         }
       ]
     },
@@ -384,8 +455,66 @@
             "approval_requested"
           ],
           "description": "Quais motivos do GitHub geram aviso."
+        },
+        "prClaude.tree.queries": {
+          "type": "array",
+          "default": [
+            {
+              "label": "Esperando minha review",
+              "query": "repo:${owner}/${repository} review-requested:${user}"
+            },
+            {
+              "label": "Minhas",
+              "query": "repo:${owner}/${repository} author:${user}"
+            },
+            {
+              "label": "Todas abertas",
+              "query": "default"
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "query"
+            ]
+          },
+          "markdownDescription": "Categorias da árvore de PRs na barra lateral, repetidas para cada repositório aberto. `query` é uma busca do GitHub; variáveis `${owner}`, `${repository}`, `${user}` e `${today-3d}`; `default` lista todas as abertas do repositório. Sem valor seu, a árvore usa o `githubPullRequests.queries` da extensão oficial, se existir."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "prClaude",
+          "title": "Pull Requests",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "prClaude": [
+        {
+          "id": "prClaude.tree",
+          "name": "Pull Requests",
+          "icon": "media/activity.svg",
+          "contextualTitle": "Pull Requests"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "prClaude.tree",
+        "contents": "Nenhum repositório do GitHub nesta janela.\n[Abrir o painel de PRs](command:prClaude.openDashboard)"
+      }
+    ]
   }
 }

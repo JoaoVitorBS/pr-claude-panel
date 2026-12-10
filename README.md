@@ -17,8 +17,10 @@ Painel de pull requests do GitHub dentro do VS Code, no layout e nas cores do pr
 ### Abrir
 
 - `PR com Claude: Abrir o painel de PRs` na paleta de comandos;
-- o contador de PRs esperando a sua review na barra de status;
-- o ícone no título da árvore de PRs da extensão GitHub Pull Requests, se você a usa.
+- o ícone **Pull Requests** na barra de atividades: uma árvore por repositório aberto, com as categorias de `prClaude.tree.queries`; clicar numa PR abre o painel nela;
+- o contador de PRs esperando a sua review na barra de status.
+
+A árvore dispensa a extensão GitHub Pull Requests. Se você já configurou `githubPullRequests.queries`, ela usa as mesmas categorias até você definir as suas.
 
 ### O que tem
 
@@ -43,6 +45,7 @@ Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam d
 | Configuração | Para quê |
 |---|---|
 | `prClaude.sections` | As seções da lista. Cada uma é uma busca do GitHub; `\|\|` soma buscas. |
+| `prClaude.tree.queries` | Categorias da árvore da barra lateral. Variáveis `${owner}`, `${repository}`, `${user}`, `${today-3d}`; `default` = todas as abertas. |
 | `prClaude.reviewPrompts` | Comando de review por repositório (`*` vale para os demais). |
 | `prClaude.extraContext` | Texto enviado em todo pedido ao Claude. |
 | `prClaude.claudeTarget` | Onde o Claude abre: chat no painel, painel do Claude Code ou terminal. |

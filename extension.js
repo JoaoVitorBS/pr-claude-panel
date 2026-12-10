@@ -3,6 +3,7 @@ const vscode = require('vscode');
 const { config, sendToClaude, buildPrompt, gitApi, findRepositoryPath } = require('./lib/claude');
 const { openDashboard, setNotifier } = require('./lib/dashboard');
 const { Notifier } = require('./lib/notifications');
+const { registerTree } = require('./lib/tree');
 const { run } = require('./lib/process');
 
 const PR_URL = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/i;
@@ -44,12 +45,25 @@ function activate(context) {
   setNotifier(notifier);
   notifier.start();
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.checkNotifications', () => notifier.poll()));
+  registerTree(context, (url) => openDashboard(context, url));
   context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: () => openDashboard(context) }));
 
   startReviewCounter(context);
 }
 
 async function resolvePullRequest(node) {
+  if (node?.kind === 'pr' && node.pr) {
+    const { pr, repo } = node;
+    return {
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      author: pr.author,
+      owner: repo.owner,
+      repo: repo.repo,
+      path: repo.path ?? (await findRepositoryPath(repo.owner, repo.repo)),
+    };
+  }
   const model = node?.pullRequestModel;
   if (model) {
     const owner = model.remote?.owner;

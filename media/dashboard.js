@@ -18,6 +18,7 @@
     target: saved.target,
     chatOpen: saved.chatOpen ?? false,
     chats: {},
+    notifications: { items: [], unread: 0 },
     detail: undefined,
     detailLoading: false,
     detailError: undefined,
@@ -180,6 +181,7 @@
   const chatEl = h('div', { class: 'chat' });
   const layoutEl = h('div', { class: 'layout' }, listEl, detailEl, chatEl);
   const statusEl = h('span', { class: 'status' });
+  const bellEl = h('button', { class: 'btn sm bell', title: 'Notificações de PR do GitHub', onClick: (event) => openBell(event.currentTarget) });
   const chipsEl = h('span', { class: 'segmented' });
   const repoSelect = h('select', {
     title: 'Repositório',
@@ -211,6 +213,7 @@
       chipsEl,
       h('span', { style: { flex: '1' } }),
       statusEl,
+      bellEl,
       h('button', { class: 'btn sm', title: 'Atualizar (r)', onClick: () => refresh() }, icon('sync'), 'Atualizar'),
       h('button', { class: 'btn sm', title: 'Configurar', onClick: () => openSettings() }, icon('gear'), 'Configurar'),
     );
@@ -248,6 +251,57 @@
     const repos = [...new Set(allItems().map((pr) => pr.repo))].sort();
     repoSelect.replaceChildren(h('option', { value: '' }, 'Todos os repositórios'), ...repos.map((repo) => h('option', { value: repo }, repo)));
     repoSelect.value = repos.includes(state.repo) ? state.repo : '';
+  }
+
+  const REASON_ICON = { review_requested: 'eye', mention: 'comment', team_mention: 'people', comment: 'comment-discussion', author: 'git-pull-request', ci_activity: 'workflow', state_change: 'git-merge', assign: 'person', approval_requested: 'check' };
+
+  function renderBell() {
+    const unread = state.notifications.unread;
+    bellEl.replaceChildren(icon('bell'), unread ? h('span', { class: 'counter bell-count' }, unread) : '');
+    bellEl.classList.toggle('has-unread', unread > 0);
+  }
+
+  function openBell(anchor) {
+    const data = state.notifications;
+    const list = h(
+      'div',
+      { class: 'popover-list' },
+      data.error && h('div', { class: 'empty-row fg-danger' }, data.error),
+      !data.error && data.items.length === 0 && h('div', { class: 'empty-row' }, 'Nenhuma notificação de PR.'),
+      data.items.map((item) =>
+        h(
+          'div',
+          {
+            class: `popover-item notif${item.unread ? ' unread' : ''}`,
+            onClick: () => {
+              closePopover();
+              if (item.unread) send('notifRead', { id: item.id });
+              if (item.isPull) select(item.url);
+              else send('openExternal', { url: item.url });
+            },
+          },
+          h('span', { class: 'check-slot' }, icon(REASON_ICON[item.reason] ?? 'bell', item.unread ? 'fg-accent' : 'fg-muted')),
+          h('span', { class: 'info' }, h('strong', {}, item.title), h('small', {}, `${item.reasonLabel} · ${item.repo} · ${ago(item.updatedAt)}`)),
+          item.unread && h('span', { class: 'unread-dot', title: 'Não lida' }),
+        ),
+      ),
+    );
+    openPopover(
+      anchor,
+      h(
+        'div',
+        { class: 'popover', style: { width: '420px' } },
+        h(
+          'div',
+          { class: 'popover-head' },
+          'Notificações de PR',
+          h('button', { class: 'btn xs invisible', onClick: () => send('notifRefresh') }, icon('sync')),
+          data.unread > 0 && h('button', { class: 'btn xs invisible', onClick: () => (send('notifReadAll'), closePopover()) }, 'Marcar todas como lidas'),
+        ),
+        list,
+        h('div', { class: 'popover-foot muted' }, 'Avisos no VS Code e no Windows; no celular pelo app do Claude ou do GitHub.'),
+      ),
+    );
   }
 
   function renderStatus() {
@@ -3065,6 +3119,13 @@
         applyTheme();
         if (state.detail) renderDetail();
         break;
+      case 'notifications':
+        state.notifications = { items: message.items, unread: message.unread, error: message.error };
+        renderBell();
+        break;
+      case 'select':
+        select(message.url);
+        break;
       case 'chatItem': {
         const chat = chatFor(message.url);
         chat.items[message.index] = message.item;
@@ -3140,6 +3201,7 @@
   app.append(buildHeader(), layoutEl);
   document.getElementById('app').append(app);
   renderChips();
+  renderBell();
   renderList();
   renderDetail();
   renderChat();

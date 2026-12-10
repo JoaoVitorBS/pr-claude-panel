@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Notificações de PR do GitHub (review pedida, menção, comentário, CI, atividade nas suas PRs): popup no VS Code com "Abrir no painel", notificação do sistema quando o VS Code não está em foco e um sino no painel com a lista e "marcar como lida".
+- Configurações `prClaude.notifications.*` para ligar, escolher os motivos e o intervalo.
+
 ## 1.0.2
 
 - Faixa do GitHub no topo da PR: Aprovar, Pedir mudanças, Comentar, Merge (com a opção de ignorar as regras para admins), Atualizar branch e Re-rodar CI, com atalhos `a`, `x`, `c` e `m`.

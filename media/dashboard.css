@@ -2691,3 +2691,28 @@ body.density-compact .comment-body {
   white-space: nowrap;
   min-width: 0;
 }
+.bell {
+  position: relative;
+}
+
+.bell.has-unread .octicon {
+  color: var(--attention-fg);
+}
+
+.bell-count {
+  background: var(--accent-emphasis);
+  color: #ffffff;
+  margin-left: 2px;
+}
+
+.popover-item.notif.unread {
+  background: color-mix(in srgb, var(--accent-fg) 6%, var(--bg));
+}
+
+.popover-item .unread-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-fg);
+  flex-shrink: 0;
+}

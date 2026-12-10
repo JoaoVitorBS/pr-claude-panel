@@ -1,7 +1,8 @@
 const vscode = require('vscode');
 
 const { config, sendToClaude, buildPrompt, gitApi, findRepositoryPath } = require('./lib/claude');
-const { openDashboard } = require('./lib/dashboard');
+const { openDashboard, setNotifier } = require('./lib/dashboard');
+const { Notifier } = require('./lib/notifications');
 const { run } = require('./lib/process');
 
 const PR_URL = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/i;
@@ -38,6 +39,11 @@ function activate(context) {
   });
 
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.openDashboard', () => openDashboard(context)));
+  const notifier = new Notifier(context);
+  notifier.openPull = (url) => openDashboard(context, url);
+  setNotifier(notifier);
+  notifier.start();
+  context.subscriptions.push(vscode.commands.registerCommand('prClaude.checkNotifications', () => notifier.poll()));
   context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: () => openDashboard(context) }));
 
   startReviewCounter(context);

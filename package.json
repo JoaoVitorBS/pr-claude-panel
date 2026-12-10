@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -95,6 +95,11 @@
       {
         "command": "prClaude.refreshCounter",
         "title": "Atualizar o contador de reviews",
+        "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.checkNotifications",
+        "title": "Verificar notificações de PR agora",
         "category": "PR com Claude"
       }
     ],
@@ -333,6 +338,52 @@
           "type": "boolean",
           "default": true,
           "description": "Mostrar na barra de status quantas PRs esperam a sua review."
+        },
+        "prClaude.notifications.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Avisar quando chegar notificação de PR no GitHub (review pedida, menção, comentário, CI, atividade nas suas PRs)."
+        },
+        "prClaude.notifications.desktop": {
+          "type": "boolean",
+          "default": true,
+          "description": "Também mostrar a notificação do sistema operacional quando o VS Code não estiver em foco."
+        },
+        "prClaude.notifications.intervalMinutes": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 60,
+          "description": "De quantos em quantos minutos consultar as notificações do GitHub."
+        },
+        "prClaude.notifications.reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "review_requested",
+              "mention",
+              "team_mention",
+              "comment",
+              "author",
+              "ci_activity",
+              "state_change",
+              "assign",
+              "approval_requested"
+            ]
+          },
+          "default": [
+            "review_requested",
+            "mention",
+            "team_mention",
+            "comment",
+            "author",
+            "ci_activity",
+            "state_change",
+            "assign",
+            "approval_requested"
+          ],
+          "description": "Quais motivos do GitHub geram aviso."
         }
       }
     }

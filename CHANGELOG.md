@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- Depois de uma resposta do Claude no chat, botões "Só comentar" e "Comentar e aprovar / pedir mudanças" publicam a resposta como review no GitHub, com a decisão sugerida pelo Claude já escolhida. O texto abre num modal para editar e trocar a decisão antes de publicar.
+- O Claude fecha toda revisão com um veredito (aprovar, pedir mudanças ou comentar); a revisão em lote mostra a sugestão em cada PR.
+
 ## 1.3.0
 
 - Revisão em lote: botão "Revisar em lote" em cada seção do painel. Você marca as PRs, escolhe quantas rodam ao mesmo tempo, e cada uma é revisada no chat dela, em segundo plano. Cada PR mostra na lista se está na fila, revisando, aguardando permissão, pronta ou com falha, e um aviso chega quando o lote termina.

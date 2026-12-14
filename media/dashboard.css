@@ -2798,3 +2798,16 @@ body.density-compact .comment-body {
   background: var(--accent-subtle, var(--bg-muted));
   border-color: color-mix(in srgb, var(--accent-fg) 40%, transparent);
 }
+
+.publish-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-muted);
+  font-size: 12px;
+}

@@ -348,6 +348,7 @@
       },
       item.status === 'running' || item.status === 'preparing' ? h('span', { class: 'spinner' }) : icon(look[0]),
       ` ${look[2]}`,
+      item.status === 'done' && item.verdict ? ` · sugere ${DECISION[item.verdict].short}` : '',
     );
   }
 
@@ -2651,6 +2652,110 @@
     );
   }
 
+  const VERDICT = /Veredito:\s*\**\s*(APROVAR|PEDIR MUDAN[ÇC]AS|COMENTAR)\**\.?/i;
+  const DECISION = {
+    approve: { label: 'Aprovar', short: 'aprovar', icon: 'check', tone: 'primary', done: 'Review publicada: aprovada.' },
+    requestChanges: { label: 'Pedir mudanças', short: 'pedir mudanças', icon: 'file-diff', tone: 'danger-solid', done: 'Review publicada: mudanças solicitadas.' },
+    comment: { label: 'Só comentar', short: 'só comentar', icon: 'comment', tone: 'primary', done: 'Review publicada como comentário.' },
+  };
+
+  function verdictOf(text) {
+    const match = VERDICT.exec(String(text ?? ''));
+    if (!match) return undefined;
+    const word = match[1].toUpperCase();
+    if (word === 'APROVAR') return 'approve';
+    if (word.startsWith('PEDIR')) return 'requestChanges';
+    return 'comment';
+  }
+
+  function lastAnswer(chat) {
+    const items = chat.items;
+    const last = items.length - 1;
+    if (last < 0 || items[last].role !== 'result' || items[last].isError) return undefined;
+    for (let i = last - 1; i >= 0; i--) {
+      if (items[i].role === 'user') return undefined;
+      if (items[i].role === 'assistant' && items[i].text.trim()) return items[i].text;
+    }
+    return undefined;
+  }
+
+  function reviewBody(text) {
+    return text.replace(new RegExp(`\\n*${VERDICT.source}\\s*$`, 'i'), '').trim();
+  }
+
+  function publishBar(chat, url) {
+    const text = lastAnswer(chat);
+    const pr = state.detail?.url === url ? state.detail : undefined;
+    if (!text || !pr) return undefined;
+    const suggested = verdictOf(text);
+    const decide = suggested ?? 'comment';
+    return h(
+      'div',
+      { class: 'publish-bar' },
+      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` Claude sugere ${DECISION[suggested].short}` : ' Publicar no GitHub'),
+      h('span', { style: { flex: '1' } }),
+      h('button', { class: 'btn xs', title: 'Publica a resposta como review de comentário, sem aprovar nem pedir mudanças', onClick: () => publishReview(pr, text, 'comment') }, icon('comment'), 'Só comentar'),
+      h(
+        'button',
+        { class: `btn xs ${decide === 'requestChanges' ? 'danger-solid' : 'primary'}`, title: 'Publica a resposta com a decisão sugerida; você pode trocar antes de enviar', onClick: () => publishReview(pr, text, decide) },
+        icon(DECISION[decide].icon),
+        decide === 'comment' ? 'Comentar e decidir' : `Comentar e ${DECISION[decide].short}`,
+      ),
+    );
+  }
+
+  function publishReview(pr, text, initial) {
+    let decision = initial;
+    const suggested = verdictOf(text);
+    const { tabs, body, area } = writer({ value: reviewBody(text), rows: 14 });
+    const seg = h('span', { class: 'segmented' });
+    const submit = h('button', {});
+    const draw = () => {
+      seg.replaceChildren(
+        ...Object.entries(DECISION).map(([key, look]) =>
+          h(
+            'button',
+            {
+              class: decision === key ? 'on' : '',
+              onClick: () => {
+                decision = key;
+                draw();
+              },
+            },
+            icon(look.icon),
+            look.label,
+            suggested === key ? ' (sugerido)' : '',
+          ),
+        ),
+      );
+      submit.className = `btn ${DECISION[decision].tone}`;
+      submit.replaceChildren(icon(DECISION[decision].icon), decision === 'comment' ? 'Publicar comentário' : `Publicar e ${DECISION[decision].short}`);
+    };
+    draw();
+    const go = () => {
+      const value = area.value.trim();
+      if (decision !== 'approve' && !value) return area.focus();
+      act(decision === 'comment' ? 'reviewComment' : decision, { body: value }, DECISION[decision].done);
+    };
+    submit.addEventListener('click', go);
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go();
+    });
+    openModal({
+      title: `Publicar a review em ${pr.repo} #${pr.number}`,
+      wide: true,
+      body: h(
+        'div',
+        { class: 'modal-body' },
+        h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', marginBottom: '10px' } }, h('span', { class: 'muted' }, 'Decisão'), seg),
+        h('div', { class: 'editor' }, tabs, body),
+        h('small', { class: 'muted' }, 'Texto da resposta do Claude, editável. Sai com a sua conta do GitHub. Ctrl+Enter publica.'),
+      ),
+      footer: [h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'), submit],
+    });
+    area.focus();
+  }
+
   function chatItemView(item, url) {
     switch (item.role) {
       case 'user':
@@ -2993,6 +3098,7 @@
           h('div', { class: 'chat-quick' }, quick.map(([text, run]) => h('button', { class: 'btn sm', onClick: run }, text))),
         ),
       chat.items.map((item) => chatItemView(item, url)),
+      !chat.busy && publishBar(chat, url),
       liveEl,
       chat.busy && !chat.live && h('div', { class: 'chat-note' }, h('span', { class: 'spinner' }), ' Claude trabalhando…'),
     );

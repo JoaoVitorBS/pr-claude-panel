@@ -338,7 +338,7 @@
       'span',
       {
         class: `batch-badge ${look[1]}`,
-        title: item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]),
+        title: [item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]), item.command && `Comando: ${item.command.split(' ')[0]}`, item.note].filter(Boolean).join('\n'),
         onClick: (event) => {
           event.stopPropagation();
           state.chatOpen = true;
@@ -362,6 +362,11 @@
       [1, 2, 3, 4].map((value) => h('option', { value }, `${value} por vez`)),
     );
     concurrency.value = String(state.settings?.batchConcurrency ?? 2);
+    const command = h(
+      'select',
+      { title: 'Skill ou comando de review usado em todas as PRs marcadas; quando o repositório não tiver, vale o padrão dele' },
+      batchCommandOptions().map(([value, text]) => h('option', { value }, text)),
+    );
     const list = h(
       'div',
       { class: 'batch-list' },
@@ -388,7 +393,7 @@
         'div',
         { class: 'modal-body' },
         h('p', { class: 'muted' }, 'Cada PR é revisada no chat dela, na pasta do repositório, com o comando de review do repositório e as regras e o contexto de domínio lidos da branch base. Nada é postado no GitHub.'),
-        h('div', { class: 'row', style: { gap: '8px', marginBottom: '8px', alignItems: 'center' } }, all, none, h('span', { style: { flex: '1' } }), h('span', { class: 'muted' }, 'Simultâneas'), concurrency),
+        h('div', { class: 'row', style: { gap: '8px', marginBottom: '8px', alignItems: 'center' } }, all, none, h('span', { style: { flex: '1' } }), h('span', { class: 'muted' }, 'Review com'), command, h('span', { class: 'muted' }, 'Simultâneas'), concurrency),
         list,
       ),
       footer: [
@@ -406,7 +411,7 @@
                 state.settings = { ...state.settings, batchConcurrency: chosen };
                 await call('saveSettings', { settings: { batchConcurrency: chosen } });
               }
-              await call('batchStart', { prs });
+              await call('batchStart', { prs, command: command.value || undefined });
               toast(`${prs.length} PR(s) na fila de revisão.`);
             },
           },
@@ -691,7 +696,7 @@
         chatSend(pr, preview.prompt);
         return;
       }
-      send('claude', { kind, pr: ref, target: claudeTarget() });
+      send('claude', { kind, pr: ref, question, target: claudeTarget() });
       toast('Enviado ao Claude.');
       return;
     }
@@ -2482,6 +2487,142 @@
     );
   }
 
+  const URL_VAR = '$' + '{url}';
+  const REVIEWISH = /review|revis|executar-qa|simplify|^verify$|audit|security|seguranca/i;
+  const NOT_REVIEW = /animation/i;
+  const LEVELS = [
+    ['low', 'Rápida'],
+    ['medium', 'Média'],
+    ['high', 'Profunda'],
+    ['xhigh', 'Muito profunda'],
+  ];
+  const KNOWN_REVIEW = [
+    { name: 'code-review', description: 'Bugs e correção no diff da PR, com nível de profundidade', builtin: true },
+    { name: 'security-review', description: 'Revisão de segurança das mudanças', builtin: true },
+  ];
+
+  function reviewTemplateFor(repo) {
+    const prompts = state.settings?.reviewPrompts ?? {};
+    const own = Object.entries(prompts).find(([name]) => name.toLowerCase() === String(repo ?? '').toLowerCase());
+    return own ? own[1] : (prompts['*'] ?? `/code-review ${URL_VAR}`);
+  }
+
+  function reviewCommands(commands) {
+    const all = [...commands];
+    for (const known of KNOWN_REVIEW) if (!all.some((one) => one.name === known.name)) all.push(known);
+    const review = all.filter((one) => REVIEWISH.test(one.name) && !NOT_REVIEW.test(one.name));
+    const others = all.filter((one) => !review.includes(one));
+    return { review, others };
+  }
+
+  function commandTemplate(name, level) {
+    return `/${name} ${level ? `${level} ` : ''}${URL_VAR}`;
+  }
+
+  async function reviewPicker(anchor, pr) {
+    const url = pr.url;
+    const chat = chatFor(url);
+    const filter = h('input', { type: 'text', placeholder: 'Filtrar skills e comandos' });
+    const saveDefault = h('input', { type: 'checkbox' });
+    const list = h('div', { class: 'popover-list review-pick' });
+    const current = reviewTemplateFor(pr.repo);
+    const choose = async (template) => {
+      closePopover();
+      if (saveDefault.checked) {
+        const reviewPrompts = { ...(state.settings?.reviewPrompts ?? {}), [pr.repo]: template };
+        state.settings = { ...state.settings, reviewPrompts };
+        await call('saveSettings', { settings: { reviewPrompts } });
+        toast(`Padrão de review de ${pr.repo}: ${template.split(' ')[0]}`);
+      }
+      askClaude('review', pr, template);
+    };
+    const entry = (one) => {
+      const isCode = one.name === 'code-review';
+      return h(
+        'div',
+        { class: 'popover-item', title: one.description, onClick: () => choose(commandTemplate(one.name)) },
+        h('span', { class: 'check-slot' }, current.startsWith(`/${one.name} `) ? icon('check', 'fg-accent') : ''),
+        h(
+          'span',
+          { class: 'info' },
+          h('strong', {}, `/${one.name}`, one.builtin ? h('span', { class: 'muted' }, ' · Claude Code') : ''),
+          h('small', {}, one.description || one.hint || ''),
+          isCode &&
+            h(
+              'span',
+              { class: 'levels' },
+              LEVELS.map(([level, label]) =>
+                h(
+                  'button',
+                  {
+                    class: 'btn xs',
+                    onClick: (event) => {
+                      event.stopPropagation();
+                      choose(commandTemplate('code-review', level));
+                    },
+                  },
+                  label,
+                ),
+              ),
+            ),
+        ),
+      );
+    };
+    const draw = () => {
+      if (!chat.info) {
+        list.replaceChildren(h('div', { class: 'empty-row' }, h('span', { class: 'spinner' }), ' Lendo as skills do repositório…'));
+        return;
+      }
+      const needle = filter.value.trim().toLowerCase();
+      const match = (one) => !needle || `${one.name} ${one.description}`.toLowerCase().includes(needle);
+      const { review, others } = reviewCommands(chat.info.commands ?? []);
+      const shownReview = review.filter(match);
+      const shownOthers = needle ? others.filter(match).slice(0, 60) : [];
+      const nodes = [
+        h('div', { class: 'popover-item', onClick: () => choose(current) }, h('span', { class: 'check-slot' }, icon('sparkle-fill', 'fg-muted')), h('span', { class: 'info' }, h('strong', {}, 'Padrão deste repositório'), h('small', {}, current.replace(URL_VAR, '<url>')))),
+        shownReview.length > 0 && h('div', { class: 'pick-group' }, 'Revisão'),
+        ...shownReview.map(entry),
+        shownOthers.length > 0 && h('div', { class: 'pick-group' }, 'Outras skills e comandos'),
+        ...shownOthers.map(entry),
+        !needle && others.length > 0 && h('div', { class: 'pick-hint muted' }, `Digite para buscar entre mais ${others.length} skills e comandos.`),
+        needle && !shownReview.length && !shownOthers.length && h('div', { class: 'empty-row' }, 'Nada encontrado.'),
+      ];
+      list.replaceChildren(...nodes.filter((node) => node instanceof Node));
+    };
+    filter.addEventListener('input', draw);
+    filter.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && filter.value.trim().startsWith('/')) choose(`${filter.value.trim()} ${URL_VAR}`);
+    });
+    draw();
+    openPopover(
+      anchor,
+      h(
+        'div',
+        { class: 'popover', style: { width: '440px' } },
+        h('div', { class: 'popover-head' }, `Como revisar ${pr.repo} #${pr.number}`),
+        h('div', { class: 'popover-filter' }, filter),
+        list,
+        h('label', { class: 'popover-foot', style: { justifyContent: 'flex-start', alignItems: 'center', cursor: 'pointer' } }, saveDefault, ` Usar como padrão de ${pr.repo}`),
+      ),
+    );
+    if (!chat.info) {
+      await loadChatInfo(url, prRef(pr));
+      draw();
+    }
+  }
+
+  function batchCommandOptions() {
+    const seen = new Map();
+    for (const one of Object.values(state.chats)) for (const command of one.info?.commands ?? []) if (!seen.has(command.name)) seen.set(command.name, command);
+    const { review } = reviewCommands([...seen.values()]);
+    const options = [['', 'Padrão de cada repositório']];
+    for (const one of review) {
+      if (one.name === 'code-review') for (const [level, label] of LEVELS) options.push([commandTemplate(one.name, level), `/code-review · ${label}`]);
+      else options.push([commandTemplate(one.name), `/${one.name}`]);
+    }
+    return options;
+  }
+
   function claudeBar(pr) {
     const failing = ['FAILURE', 'ERROR'].includes(pr.checks);
     const seg = h('span', { class: 'segmented', title: 'Onde o Claude abre' });
@@ -2512,7 +2653,12 @@
       { class: 'claude-bar' },
       h('span', { class: 'tag' }, icon('sparkle-fill'), 'Claude Code'),
       h('button', { class: `btn sm${state.chatOpen ? ' claude solid' : ' claude'}`, title: 'Abrir ou fechar o chat ao lado', onClick: () => toggleChat() }, icon('comment-discussion'), state.chatOpen ? 'Fechar chat' : 'Chat'),
-      h('button', { class: 'btn sm claude solid', onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar'),
+      h(
+        'span',
+        { class: 'split' },
+        h('button', { class: 'btn sm claude solid', title: `Revisar com ${reviewTemplateFor(pr.repo).split(' ')[0]}`, onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar'),
+        h('button', { class: 'btn sm claude solid', title: 'Escolher a skill ou o comando de review', onClick: (event) => reviewPicker(event.currentTarget, pr) }, icon('chevron-down')),
+      ),
       h('button', { class: 'btn sm', onClick: () => askClaude('summary', pr) }, 'Resumir'),
       failing && h('button', { class: 'btn sm', onClick: () => askClaude('ci', pr) }, 'Diagnosticar CI'),
       pr.hasConflict && h('button', { class: 'btn sm', onClick: () => askClaude('conflict', pr) }, 'Resolver conflito'),

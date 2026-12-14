@@ -2811,3 +2811,44 @@ body.density-compact .comment-body {
   background: var(--bg-muted);
   font-size: 12px;
 }
+
+.split {
+  display: inline-flex;
+}
+.split > .btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split > .btn:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.25);
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.review-pick {
+  max-height: 420px;
+}
+.review-pick .levels {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.review-pick .info small {
+  white-space: normal;
+}
+.pick-group {
+  padding: 6px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-muted);
+}
+.pick-hint {
+  padding: 8px 12px;
+  font-size: 11px;
+}

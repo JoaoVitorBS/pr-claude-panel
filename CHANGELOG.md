@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Seta ao lado de "Revisar" escolhe a skill ou o comando de review: as skills de revisão do repositório, o /code-review em quatro profundidades, o /security-review e a busca entre todas as skills e comandos. Dá para salvar a escolha como padrão do repositório.
+- A revisão em lote também escolhe o comando; quando um repositório não tem a skill escolhida, vale o padrão dele, e a PR avisa.
+
 ## 1.4.0
 
 - Depois de uma resposta do Claude no chat, botões "Só comentar" e "Comentar e aprovar / pedir mudanças" publicam a resposta como review no GitHub, com a decisão sugerida pelo Claude já escolhida. O texto abre num modal para editar e trocar a decisão antes de publicar.

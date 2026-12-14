@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -493,6 +493,21 @@
           "type": "string",
           "default": "pt-BR",
           "markdownDescription": "Idioma das respostas do Claude (chat do painel, painel do Claude Code e terminal), inclusive de comandos e skills com relatório em inglês, como `/code-review`. Vazio deixa o Claude decidir."
+        },
+        "prClaude.batchConcurrency": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 4,
+          "description": "Quantas PRs a revisão em lote revisa ao mesmo tempo."
+        },
+        "prClaude.repoContext": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "Contexto extra por repositório (nome do repo, sem o dono), somado às regras lidas da branch base. Use para o que não está em arquivo do próprio repo, como \"as regras de deploy estão no AGENTS.md do com.audax\". Aceita `${url}`, `${number}`, `${base}`, `${head}`."
         }
       }
     },

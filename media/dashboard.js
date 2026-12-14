@@ -32,7 +32,20 @@
     merge: {},
     editingTitle: false,
     meta: {},
+    batch: {},
+    rulesOpen: false,
   };
+
+  const BATCH = {
+    queued: ['clock', 'fg-muted', 'Na fila'],
+    preparing: ['sync', 'fg-attention', 'Lendo as regras'],
+    running: ['sparkle-fill', 'fg-claude', 'Revisando'],
+    waiting: ['shield-lock', 'fg-attention', 'Aguardando permissão'],
+    done: ['check-circle-fill', 'fg-success', 'Revisão pronta'],
+    failed: ['x-circle-fill', 'fg-danger', 'Revisão falhou'],
+    canceled: ['skip', 'fg-muted', 'Cancelada'],
+  };
+  const BATCH_ACTIVE = ['queued', 'preparing', 'running', 'waiting'];
 
   const pending = new Map();
   let nextId = 1;
@@ -317,6 +330,112 @@
     return h('span', { class: decision[1] }, decision[2]);
   }
 
+  function batchBadge(pr) {
+    const item = state.batch[pr.url];
+    const look = item && BATCH[item.status];
+    if (!look) return undefined;
+    return h(
+      'span',
+      {
+        class: `batch-badge ${look[1]}`,
+        title: item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]),
+        onClick: (event) => {
+          event.stopPropagation();
+          state.chatOpen = true;
+          persist();
+          select(pr.url);
+        },
+      },
+      item.status === 'running' || item.status === 'preparing' ? h('span', { class: 'spinner' }) : icon(look[0]),
+      ` ${look[2]}`,
+    );
+  }
+
+  function batchModal(section, items) {
+    const open = items.filter((pr) => !BATCH_ACTIVE.includes(state.batch[pr.url]?.status));
+    if (!open.length) return toast('Todas as PRs desta seção já estão na fila.');
+    const checks = new Map();
+    const concurrency = h(
+      'select',
+      {},
+      [1, 2, 3, 4].map((value) => h('option', { value }, `${value} por vez`)),
+    );
+    concurrency.value = String(state.settings?.batchConcurrency ?? 2);
+    const list = h(
+      'div',
+      { class: 'batch-list' },
+      open.map((pr) => {
+        const box = h('input', { type: 'checkbox' });
+        box.checked = !pr.isDraft && state.batch[pr.url]?.status !== 'done';
+        checks.set(pr.url, box);
+        const already = state.batch[pr.url]?.status === 'done' ? ' · já revisada neste lote' : '';
+        return h(
+          'label',
+          { class: 'batch-pick' },
+          box,
+          prIcon(pr),
+          h('span', { class: 'info' }, h('strong', {}, pr.title), h('small', {}, `${pr.repo} #${pr.number} · ${pr.base} ← ${pr.head}${pr.isDraft ? ' · rascunho' : ''}${already}`)),
+        );
+      }),
+    );
+    const all = h('button', { class: 'btn xs', onClick: () => checks.forEach((box) => (box.checked = true)) }, 'Marcar todas');
+    const none = h('button', { class: 'btn xs', onClick: () => checks.forEach((box) => (box.checked = false)) }, 'Desmarcar todas');
+    openModal({
+      title: `Revisar em lote — ${section.title}`,
+      wide: true,
+      body: h(
+        'div',
+        { class: 'modal-body' },
+        h('p', { class: 'muted' }, 'Cada PR é revisada no chat dela, na pasta do repositório, com o comando de review do repositório e as regras e o contexto de domínio lidos da branch base. Nada é postado no GitHub.'),
+        h('div', { class: 'row', style: { gap: '8px', marginBottom: '8px', alignItems: 'center' } }, all, none, h('span', { style: { flex: '1' } }), h('span', { class: 'muted' }, 'Simultâneas'), concurrency),
+        list,
+      ),
+      footer: [
+        h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'),
+        h(
+          'button',
+          {
+            class: 'btn claude solid',
+            onClick: async () => {
+              const prs = open.filter((pr) => checks.get(pr.url).checked).map(prRef);
+              if (!prs.length) return toast('Marque ao menos uma PR.');
+              closeModal();
+              const chosen = Number(concurrency.value);
+              if ((state.settings?.batchConcurrency ?? 2) !== chosen) {
+                state.settings = { ...state.settings, batchConcurrency: chosen };
+                await call('saveSettings', { settings: { batchConcurrency: chosen } });
+              }
+              await call('batchStart', { prs });
+              toast(`${prs.length} PR(s) na fila de revisão.`);
+            },
+          },
+          icon('sparkle-fill'),
+          'Revisar as marcadas',
+        ),
+      ],
+    });
+  }
+
+  function batchBanner() {
+    const items = Object.values(state.batch);
+    if (!items.length) return undefined;
+    const active = items.filter((item) => BATCH_ACTIVE.includes(item.status)).length;
+    const done = items.filter((item) => item.status === 'done').length;
+    const failed = items.filter((item) => item.status === 'failed').length;
+    const waiting = items.filter((item) => item.status === 'waiting').length;
+    const counted = items.filter((item) => item.status !== 'canceled').length;
+    const text = active
+      ? `Revisão em lote: ${done + failed} de ${counted} concluídas`
+      : `Revisão em lote concluída: ${done} pronta(s)${failed ? `, ${failed} com falha` : ''}`;
+    return h(
+      'div',
+      { class: `flash ${failed && !active ? 'warn' : 'info'} batch-banner` },
+      active ? h('span', { class: 'spinner' }) : icon(failed ? 'alert' : 'check-circle-fill'),
+      h('span', { style: { flex: '1' } }, text, waiting ? ` · ${waiting} aguardando a sua permissão` : ''),
+      active > 0 && h('button', { class: 'btn xs', onClick: () => send('batchStop') }, icon('stop'), 'Parar a fila'),
+    );
+  }
+
   function row(pr) {
     const people = [...pr.reviewers, ...pr.requested.filter((one) => !one.isTeam && !pr.reviewers.some((r) => r.login === one.login))].slice(0, 4);
     return h(
@@ -337,6 +456,7 @@
           reviewSummary(pr),
           pr.hasConflict && h('span', {}, '•'),
           pr.hasConflict && h('span', { class: 'fg-danger' }, icon('alert'), ' Conflito'),
+          batchBadge(pr),
         ),
         h('div', { class: 'sub' }, h('span', { class: 'branch' }, pr.base), h('span', {}, '←'), h('span', { class: 'branch', title: pr.head }, pr.head)),
       ),
@@ -376,6 +496,8 @@
     renderRepoSelect();
     const nodes = [];
     if (state.boardError) nodes.push(h('div', { class: 'flash error' }, icon('alert', 'fg-danger'), state.boardError));
+    const banner = batchBanner();
+    if (banner) nodes.push(banner);
     if (!state.sections.length && !state.loading) nodes.push(h('div', { class: 'flash warn' }, 'Nenhuma fonte configurada. Use Configurar › Fontes.'));
     for (const section of state.sections) {
       const items = section.items.filter(visible);
@@ -396,6 +518,20 @@
             },
             icon(isCollapsed ? 'chevron-right' : 'chevron-down'),
             h('span', { style: { flex: '1' } }, section.title),
+            items.length > 0 &&
+              h(
+                'button',
+                {
+                  class: 'btn xs claude',
+                  title: 'Revisar com o Claude as PRs desta seção, numa fila em segundo plano',
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    batchModal(section, items);
+                  },
+                },
+                icon('sparkle-fill'),
+                'Revisar em lote',
+              ),
             h('span', { class: 'counter' }, items.length),
           ),
           !isCollapsed && section.error && h('div', { class: 'empty-row fg-danger' }, section.error),
@@ -2765,6 +2901,44 @@
     };
   }
 
+  function rulesView(chat) {
+    if (chat.infoLoading && !chat.info) return h('div', { class: 'chat-rules' }, h('span', { class: 'spinner' }), ' Lendo as regras do repositório…');
+    const rules = chat.info?.rules;
+    if (!rules) return chat.info ? h('div', { class: 'chat-rules fg-attention' }, icon('alert'), ' Não consegui ler as regras do repositório.') : undefined;
+    const total = rules.groups.reduce((sum, group) => sum + group.files.length, 0);
+    const parts = rules.groups.map((group) => `${group.label.toLowerCase()} (${group.files.length})`);
+    if (rules.adrs) parts.push(`${rules.adrs} ADRs`);
+    const found = total > 0 || rules.adrs > 0;
+    const summary = found ? `Regras da ${rules.base}: ${parts.join(', ')}` : `Sem arquivos de regra na ${rules.base}`;
+    return h(
+      'div',
+      { class: `chat-rules${found ? '' : ' fg-attention'}` },
+      h(
+        'button',
+        {
+          class: 'rules-toggle',
+          title: 'O Claude recebe esta lista e lê os arquivos da branch base antes de responder',
+          onClick: () => {
+            state.rulesOpen = !state.rulesOpen;
+            renderChat();
+          },
+        },
+        icon(state.rulesOpen ? 'chevron-down' : 'chevron-right'),
+        icon('shield-lock'),
+        ` ${summary}`,
+      ),
+      state.rulesOpen &&
+        h(
+          'div',
+          { class: 'rules-list' },
+          rules.groups.map((group) => h('div', {}, h('strong', {}, group.label), h('ul', {}, group.files.map((file) => h('li', {}, h('code', {}, file)))))),
+          rules.adrs > 0 && h('div', {}, h('strong', {}, 'Decisões de arquitetura'), h('p', {}, `${rules.adrs} ADRs em `, h('code', {}, `${rules.adrDir}/`), '; o Claude lê as que tocam os arquivos alterados.')),
+          rules.extra && h('div', {}, h('strong', {}, 'Contexto extra'), h('p', {}, 'Texto de prClaude.repoContext para este repositório.')),
+          !rules.local && h('p', { class: 'fg-attention' }, 'Sem clone local: o Claude lê as regras e o código pelo gh.'),
+        ),
+    );
+  }
+
   function renderChat() {
     layoutEl.classList.toggle('with-chat', Boolean(state.chatOpen && state.selected));
     if (!state.chatOpen || !state.selected) {
@@ -2855,7 +3029,8 @@
         ),
         h('button', { class: 'btn xs invisible icon-only', title: 'Fechar o chat', onClick: () => toggleChat(false) }, icon('x')),
       ),
-      chat.cwd && h('div', { class: 'chat-cwd', title: chat.cwd }, icon('file-directory'), ` ${chat.cwd}`),
+      (chat.info?.cwd ?? chat.cwd) && h('div', { class: 'chat-cwd', title: chat.info?.cwd ?? chat.cwd }, icon('file-directory'), ` ${chat.info?.cwd ?? chat.cwd}`),
+      rulesView(chat),
       chatScroll,
       h(
         'div',
@@ -3131,6 +3306,10 @@
         break;
       case 'select':
         select(message.url);
+        break;
+      case 'batch':
+        state.batch = message.items;
+        renderList();
         break;
       case 'chatItem': {
         const chat = chatFor(message.url);

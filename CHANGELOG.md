@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Revisão em lote: botão "Revisar em lote" em cada seção do painel. Você marca as PRs, escolhe quantas rodam ao mesmo tempo, e cada uma é revisada no chat dela, em segundo plano. Cada PR mostra na lista se está na fila, revisando, aguardando permissão, pronta ou com falha, e um aviso chega quando o lote termina.
+- Regras do repositório em todo pedido ao Claude: CLAUDE.md, AGENTS.md, regras em .agents/rules, BRANCHING.md, CONTEXT.md, glossários, ADRs e a especificação da demanda (AX-NNN do título ou da branch), lidos da branch base da PR. O chat mostra a lista do que foi carregado.
+- A PR de um repositório aberto no workspace roda na pasta certa mesmo quando a extensão Git ainda não o detectou; sem clone local, o Claude roda numa pasta neutra e lê tudo pelo gh, em vez de herdar as regras de outro repositório.
+- Configurações `prClaude.batchConcurrency` e `prClaude.repoContext`.
+
 ## 1.2.1
 
 - Respostas do Claude sempre em pt-BR, inclusive de comandos com relatório em inglês como `/code-review`; idioma configurável em `prClaude.responseLanguage`.

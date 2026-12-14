@@ -30,6 +30,8 @@ A árvore dispensa a extensão GitHub Pull Requests. Se você já configurou `gi
 - **Barra lateral**: revisores (pedir, remover, pedir de novo, descartar review), responsáveis, labels, milestone, issues vinculadas e troca da branch base.
 - **Commits**, **Checks** (por workflow, re-rodar os que falharam) e **Arquivos alterados** (árvore, diff com número de linha, marcar como visto, comentar numa linha, concluir a review).
 - **Chat do Claude ao lado da PR**: a sessão roda com a sua conta do Claude Code, na pasta do repositório. Respostas chegam em tempo real, os comandos que o Claude roda aparecem no chat e os pedidos de permissão aparecem para você permitir ou negar. Cada PR tem a sua conversa, que continua depois de fechar o VS Code e pode ser retomada num terminal.
+- **Revisão em lote**: "Revisar em lote" em cada seção revisa as PRs marcadas numa fila em segundo plano, com o andamento de cada uma na lista. Nada é postado no GitHub.
+- **Regras do repositório**: todo pedido ao Claude leva a lista de regras e de contexto de domínio do repositório (CLAUDE.md, AGENTS.md, .agents/rules, BRANCHING.md, CONTEXT.md, glossários, ADRs, especificação da demanda), tirada da branch base da PR, e o chat mostra o que foi carregado.
 - **Atalhos do Claude**: revisar, resumir, diagnosticar CI, resolver conflito, checkout, perguntar sobre um arquivo, uma linha, um commit ou um comentário de review, e melhorar um comentário antes de postar.
 - **Notificações**: a cada 2 minutos a extensão lê as notificações de PR do GitHub (review pedida, menção, comentário, CI, atividade nas suas PRs) e avisa no VS Code, no sistema operacional quando o VS Code não está em foco e no sino do painel. No celular, use o app do GitHub (mesmas notificações) ou o do Claude.
 - **Configurar**: fontes, contexto extra enviado em todo pedido, comando de review por repositório, texto de cada ação, modelo e permissões do chat, tema (segue o VS Code, GitHub escuro ou claro), fonte, tamanho, densidade e cor de destaque.
@@ -46,6 +48,8 @@ Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam d
 |---|---|
 | `prClaude.sections` | As seções da lista. Cada uma é uma busca do GitHub; `\|\|` soma buscas. |
 | `prClaude.tree.queries` | Categorias da árvore da barra lateral. Variáveis `${owner}`, `${repository}`, `${user}`, `${today-3d}`; `default` = todas as abertas. |
+| `prClaude.batchConcurrency` | Quantas PRs a revisão em lote revisa ao mesmo tempo (1 a 4). |
+| `prClaude.repoContext` | Contexto extra por repositório, somado às regras lidas da branch base. |
 | `prClaude.reviewPrompts` | Comando de review por repositório (`*` vale para os demais). |
 | `prClaude.extraContext` | Texto enviado em todo pedido ao Claude. |
 | `prClaude.claudeTarget` | Onde o Claude abre: chat no painel, painel do Claude Code ou terminal. |

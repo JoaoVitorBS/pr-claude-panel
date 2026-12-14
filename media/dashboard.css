@@ -2716,3 +2716,85 @@ body.density-compact .comment-body {
   background: var(--accent-fg);
   flex-shrink: 0;
 }
+.batch-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.batch-badge .spinner {
+  width: 10px;
+  height: 10px;
+}
+.batch-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.batch-list {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+}
+.batch-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-muted);
+  cursor: pointer;
+}
+.batch-pick:last-child {
+  border-bottom: 0;
+}
+.batch-pick .info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.batch-pick small {
+  color: var(--fg-muted);
+}
+.chat-rules {
+  padding: 4px 12px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  border-bottom: 1px solid var(--border-muted);
+}
+.chat-rules .rules-toggle {
+  all: unset;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-rules .rules-list {
+  padding: 6px 0 4px 18px;
+  max-height: 260px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+.chat-rules .rules-list ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.chat-rules .rules-list p {
+  margin: 2px 0 0;
+}
+
+.fg-claude {
+  color: var(--claude);
+}
+
+.flash.info {
+  background: var(--accent-subtle, var(--bg-muted));
+  border-color: color-mix(in srgb, var(--accent-fg) 40%, transparent);
+}

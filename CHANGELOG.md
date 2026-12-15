@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+
+- Corrige o chat que só respondia "Terminou com erro": quando o Claude não acha a conversa anterior da PR (aberta noutra pasta), a extensão começa uma nova com o mesmo pedido e avisa no chat. A pasta passa a usar a letra do drive em minúscula, como o VS Code, para não perder a conversa ao retomar.
+- O erro do Claude aparece com o motivo, e o chat não mostra mais um "undefined" solto quando as informações do repositório não carregam.
+
 ## 1.6.0
 
 Segurança da revisão

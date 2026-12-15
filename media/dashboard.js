@@ -3400,6 +3400,10 @@
     };
   }
 
+  function setChildren(el, ...children) {
+    el.replaceChildren(...children.filter((child) => child instanceof Node));
+  }
+
   function rulesView(chat) {
     if (chat.infoLoading && !chat.info) return h('div', { class: 'chat-rules' }, h('span', { class: 'spinner' }), ' Lendo as regras do repositório…');
     const rules = chat.info?.rules;
@@ -3497,7 +3501,7 @@
       chat.busy && !chat.live && h('div', { class: 'chat-note' }, h('span', { class: 'spinner' }), ' Claude trabalhando…'),
     );
 
-    chatEl.replaceChildren(
+    setChildren(chatEl,
       h(
         'div',
         { class: 'chat-head' },

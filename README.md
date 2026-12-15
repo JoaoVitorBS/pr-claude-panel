@@ -36,6 +36,10 @@ A árvore dispensa a extensão GitHub Pull Requests. Se você já configurou `gi
 - **Regras do repositório**: todo pedido ao Claude leva a lista de regras e de contexto de domínio do repositório (CLAUDE.md, AGENTS.md, .agents/rules, BRANCHING.md, CONTEXT.md, glossários, ADRs, especificação da demanda), tirada da branch base da PR, e o chat mostra o que foi carregado.
 - **Atalhos do Claude**: revisar, resumir, diagnosticar CI, resolver conflito, checkout, perguntar sobre um arquivo, uma linha, um commit ou um comentário de review, e melhorar um comentário antes de postar.
 - **Notificações**: a cada 2 minutos a extensão lê as notificações de PR do GitHub (review pedida, menção, comentário, CI, atividade nas suas PRs) e avisa no VS Code, no sistema operacional quando o VS Code não está em foco e no sino do painel. No celular, use o app do GitHub (mesmas notificações) ou o do Claude.
+- **Revisão segura**: toda revisão roda só leitura (o Claude Code bloqueia edição, commit, push e ações no GitHub) e lê o código no head da PR num worktree temporário, sem mexer na sua cópia local.
+- **Comentário na linha**: os achados da revisão viram comentários nas linhas do diff, publicados numa review só depois de você conferir e editar.
+- **Acompanhamento**: o lote sobrevive a fechar o painel; a lista e a árvore avisam quando a PR mudou desde a revisão ("Revisar só o novo"); tempo e custo de cada revisão; revisão automática opcional quando pedem a sua review.
+- **Demanda**: o código da demanda no título ou na branch vira link para o card do seu gestor de tarefas, com a etapa quando houver API de leitura.
 - **Configurar**: fontes, contexto extra enviado em todo pedido, comando de review por repositório, texto de cada ação, modelo e permissões do chat, tema (segue o VS Code, GitHub escuro ou claro), fonte, tamanho, densidade e cor de destaque.
 
 Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam de aba, `a` aprova, `x` pede mudanças, `c` comenta, `m` faz merge, `Esc` fecha. No chat, `/` abre o menu de comandos e skills do repositório, modo e modelo.
@@ -52,6 +56,9 @@ Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam d
 | `prClaude.tree.queries` | Categorias da árvore da barra lateral. Variáveis `${owner}`, `${repository}`, `${user}`, `${today-3d}`; `default` = todas as abertas. |
 | `prClaude.batchConcurrency` | Quantas PRs a revisão em lote revisa ao mesmo tempo (1 a 4). |
 | `prClaude.repoContext` | Contexto extra por repositório, somado às regras lidas da branch base. |
+| `prClaude.readOnlyReview` / `prClaude.reviewInWorktree` | Revisão só leitura e leitura do código no head da PR. |
+| `prClaude.autoReview` | Revisa sozinho quando pedem a sua review (não publica nada). |
+| `prClaude.taskLinks` / `prClaude.taskApi` | Link e etapa do card da demanda (`ABC-123`). |
 | `prClaude.reviewPrompts` | Comando de review por repositório (`*` vale para os demais). |
 | `prClaude.extraContext` | Texto enviado em todo pedido ao Claude. |
 | `prClaude.claudeTarget` | Onde o Claude abre: chat no painel, painel do Claude Code ou terminal. |

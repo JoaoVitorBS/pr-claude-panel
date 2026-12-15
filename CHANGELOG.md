@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.0
+
+Segurança da revisão
+- Revisão só leitura (`prClaude.readOnlyReview`, ligada): no Revisar, na escolha de skill, no lote e no terminal o Claude não edita arquivos, não commita, não troca de branch, não dá push e não comenta, aprova nem faz merge no GitHub. O bloqueio é do próprio Claude Code (`--disallowedTools`), não depende do modelo obedecer. A próxima pergunta livre volta ao normal e o chat mostra o selo "Só leitura".
+- A revisão lê o código no head da PR (`prClaude.reviewInWorktree`, ligada): um worktree temporário na pasta da extensão, sem mexer na branch nem nos arquivos da sua cópia local. O lote o apaga ao terminar; os com mais de 1 dia são limpos sozinhos.
+
+Publicar a review
+- Cada achado vira comentário na linha: o Claude devolve um bloco de achados, o chat mostra uma lista compacta e o modal publica uma review só, com o resumo e os comentários marcados (texto editável). Achado fora do diff vai para o corpo da review em "Fora do diff", sem 422 do GitHub.
+- `prClaude.lineCommentStyle`: estilo do comentário na linha (padrão: informal, em três partes, sem emoji).
+
+Lote e acompanhamento
+- O lote e os chats continuam rodando com a aba do painel fechada; ao reabrir, o painel mostra o lote, os chats em andamento e o chat ao vivo.
+- "Mudou desde a revisão do Claude" na lista e na árvore, e o botão "Revisar só o novo" (`prClaude.deltaReviewPrompt`).
+- Revisão automática opcional (`prClaude.autoReview`): quando pedem a sua review numa PR aberta, ela entra na fila do lote, sem publicar nada.
+- Tempo e custo do Claude no chat ("Pronto em 41s · US$ 0,32"), em cada PR do lote e no total do lote.
+- A árvore da barra lateral mostra o andamento e o veredito de cada PR e um contador das revisões prontas ainda não abertas ou aguardando a sua permissão.
+
+Demanda
+- O código da demanda no título ou na branch vira link para o card (`prClaude.taskLinks`) na lista, no detalhe e na árvore, com "Abrir o card da demanda". Opcional: `prClaude.taskApi` mostra a etapa do card ao lado (`AX-2291 · Em andamento`), com a credencial lida do ambiente ou de um `.env`, nunca da configuração.
+
 ## 1.5.0
 
 - Seta ao lado de "Revisar" escolhe a skill ou o comando de review: as skills de revisão do repositório, o /code-review em quatro profundidades, o /security-review e a busca entre todas as skills e comandos. Dá para salvar a escolha como padrão do repositório.

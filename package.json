@@ -716,7 +716,7 @@
             "type": "string"
           },
           "default": {},
-          "markdownDescription": "Contexto extra por repositório (nome do repo, sem o dono), somado às regras lidas da branch base. Use para o que não está em arquivo do próprio repo, como \"as regras de deploy estão no AGENTS.md do com.audax\". Aceita `${url}`, `${number}`, `${base}`, `${head}`."
+          "markdownDescription": "Contexto extra por repositório (nome do repo, sem o dono), somado às regras lidas da branch base. Use para o que não está em arquivo do próprio repo, como \"as regras de deploy estão no AGENTS.md do repositório principal\". Aceita `${url}`, `${number}`, `${base}`, `${head}`."
         },
         "prClaude.taskLinks": {
           "type": "object",

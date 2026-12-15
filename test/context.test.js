@@ -142,9 +142,9 @@ test('repositório sem arquivo de regra gera o aviso para revisar pelo código',
 test('contexto extra do repositório entra no texto com as variáveis preenchidas', async () => {
   proc.handle(github({ tree: ['src/index.js'] }));
   const pr = pull();
-  fake.configure({ repoContext: { [pr.repo]: 'As regras de deploy estão no AGENTS.md do com.audax (PR #${number}, base ${base}, ${desconhecida}).' } });
+  fake.configure({ repoContext: { [pr.repo]: 'As regras de deploy estão no AGENTS.md do repositório principal (PR #${number}, base ${base}, ${desconhecida}).' } });
   const ctx = await repoContext(pr);
-  assert.equal(ctx.text.split('\n').at(-1), 'As regras de deploy estão no AGENTS.md do com.audax (PR #7, base main, ${desconhecida}).');
+  assert.equal(ctx.text.split('\n').at(-1), 'As regras de deploy estão no AGENTS.md do repositório principal (PR #7, base main, ${desconhecida}).');
 });
 
 test('a árvore da mesma base e o contexto da mesma PR ficam em cache', async () => {

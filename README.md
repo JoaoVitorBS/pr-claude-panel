@@ -40,6 +40,11 @@ A árvore dispensa a extensão GitHub Pull Requests. Se você já configurou `gi
 - **Comentário na linha**: os achados da revisão viram comentários nas linhas do diff, publicados numa review só depois de você conferir e editar.
 - **Acompanhamento**: o lote sobrevive a fechar o painel; a lista e a árvore avisam quando a PR mudou desde a revisão ("Revisar só o novo"); tempo e custo de cada revisão; revisão automática opcional quando pedem a sua review.
 - **Demanda**: o código da demanda no título ou na branch vira link para o card do seu gestor de tarefas, com a etapa quando houver API de leitura.
+- **Codex como segundo revisor**: Claude, Codex ou os dois, com o consenso dos achados e o veredito combinado.
+- **Suas PRs**: responder comentários, corrigir o que pediram e consertar o CI num worktree (push só no seu clique) e gerar a descrição.
+- **Git Flow**: tela de promoção entre as etapas, pacote de release e avisos de fluxo (`prClaude.flow`).
+- **Lista**: filtros salvos, ordenação, ações em massa e tela de métricas.
+- **Conectores**: avisos no Slack/Teams, mover o card da demanda no merge e dica de observabilidade no diagnóstico de CI.
 - **Configurar**: fontes, contexto extra enviado em todo pedido, comando de review por repositório, texto de cada ação, modelo e permissões do chat, tema (segue o VS Code, GitHub escuro ou claro), fonte, tamanho, densidade e cor de destaque.
 
 Atalhos de teclado: `/` busca, `r` atualiza, `j`/`k` navegam, `1`–`4` trocam de aba, `a` aprova, `x` pede mudanças, `c` comenta, `m` faz merge, `Esc` fecha. No chat, `/` abre o menu de comandos e skills do repositório, modo e modelo.

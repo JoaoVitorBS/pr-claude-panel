@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.7.0
+
+Codex
+- Codex como segundo revisor: na seta do Revisar e no lote, escolha Claude, Codex ou Claude + Codex (`prClaude.reviewEngines`). O Codex roda pelo Codex CLI em sandbox só leitura, no head da PR (`npm i -g @openai/codex` e `codex login`).
+- Com os dois, o chat mostra o consenso (os dois apontaram, só o Claude, só o Codex) e o veredito combinado; o modal de publicar recebe os achados juntos, marcados pela origem.
+
+Suas PRs
+- Barra "Sua PR": **Responder comentários** (sugestão editável por conversa aberta, publica como resposta e opcionalmente resolve), **Corrigir o que pediram** e **Consertar o CI** (o Claude escreve só num worktree na branch da PR, com push, commit e escrita no GitHub bloqueados; você vê o diff e escolhe descartar, abrir no editor ou commitar e enviar) e **Descrição** (gera ou melhora a partir do diff, dos commits e da demanda).
+
+Git Flow
+- Tela **Promoção**: por repositório e demanda, o que entrou numa etapa e falta subir, o que espera aceite e o que está dentro ou fora do pacote de release, com o motivo e o check que guarda o pacote.
+- Avisos na lista e na PR: branch sem demanda, passagem sem a PR de trabalho, PR parada há N dias e base errada, com "Ajustar ao fluxo" e "Abrir o pacote de release". Configuração `prClaude.flow` (desligada por padrão).
+
+Lista
+- Filtros: autor, label, tamanho, idade, CI, "Eu estou travando", "Esperando o autor" e "Sem revisor", combináveis, com filtros salvos (`prClaude.savedFilters`).
+- Ordenação: mais recentes, mais antigas, maiores, menores, CI vermelho primeiro e mais comentadas.
+- Seleção múltipla com ações em massa (aprovar, label, revisor, re-rodar CI, revisar com o Claude, abrir no GitHub), sempre com confirmação, progresso e resumo das falhas.
+- Tela **Métricas**: tempo até a 1ª review e até o merge (mediana e p90), PRs paradas, fila de review por pessoa e merges por semana.
+
+Conectores
+- Avisos no Slack e no Teams por webhook, com a URL no cofre de segredos do VS Code: revisão terminou, lote terminou, sua PR recebeu aprovação ou pedido de mudança, CI da sua PR falhou (`prClaude.connectors.events`).
+- `prClaude.taskApi.<prefixo>.update`: no merge de uma PR com código de demanda, pergunta "Mover AX-NNN para <etapa>?" e só então chama a API.
+- `prClaude.observabilityHint`: texto somado ao "Diagnosticar CI" (por exemplo, consultar Grafana/Loki pelos MCPs).
+
 ## 1.6.2
 
 - Testes automatizados (`npm test`, 121 casos) e CI no GitHub, que verifica a sintaxe, roda os testes e empacota a cada push.

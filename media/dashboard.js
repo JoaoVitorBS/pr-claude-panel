@@ -19,6 +19,10 @@
     tab: saved.tab ?? 'conversation',
     target: saved.target,
     chatOpen: saved.chatOpen ?? false,
+    filters: window.ListFilters.normalize(saved.filters),
+    sort: window.ListFilters.normalizeSort(saved.sort),
+    metrics: saved.metrics,
+    viewer: undefined,
     chats: {},
     notifications: { items: [], unread: 0 },
     detail: undefined,
@@ -76,7 +80,7 @@
   let nextId = 1;
 
   function persist() {
-    vscode.setState({ filter: state.filter, repo: state.repo, chips: state.chips, collapsed: state.collapsed, selected: state.selected, tab: state.tab, target: state.target, chatOpen: state.chatOpen });
+    vscode.setState({ filter: state.filter, repo: state.repo, chips: state.chips, collapsed: state.collapsed, selected: state.selected, tab: state.tab, target: state.target, chatOpen: state.chatOpen, filters: state.filters, sort: state.sort, metrics: state.metrics });
   }
 
   function call(type, data) {
@@ -210,7 +214,7 @@
     if (state.chips.conflict && !pr.hasConflict) return false;
     if (state.chips.approved && pr.review !== 'APPROVED') return false;
     if (state.chips.changes && pr.review !== 'CHANGES_REQUESTED') return false;
-    return true;
+    return filterBar.matches(pr);
   }
 
   const app = h('div', { class: 'app' });
@@ -249,7 +253,10 @@
       h('span', { class: 'searchbox' }, icon('search'), search),
       repoSelect,
       chipsEl,
+      filterBar.header(),
+      bulk.header(),
       h('span', { style: { flex: '1' } }),
+      metrics.header(),
       statusEl,
       bellEl,
       h('button', { class: 'btn sm', title: 'Atualizar (r)', onClick: () => refresh() }, icon('sync'), 'Atualizar'),
@@ -516,8 +523,8 @@
     const people = [...pr.reviewers, ...pr.requested.filter((one) => !one.isTeam && !pr.reviewers.some((r) => r.login === one.login))].slice(0, 4);
     return h(
       'div',
-      { class: `box-row${state.selected === pr.url ? ' selected' : ''}`, onClick: () => select(pr.url) },
-      h('span', { class: 'lead' }, prIcon(pr)),
+      { class: `box-row${state.selected === pr.url ? ' selected' : ''}${bulk.isPicked(pr) ? ' picked' : ''}`, onClick: () => select(pr.url) },
+      h('span', { class: 'lead' }, bulk.checkbox(pr), prIcon(pr)),
       h(
         'div',
         { class: 'main' },
@@ -578,9 +585,10 @@
     if (state.boardError) nodes.push(h('div', { class: 'flash error' }, icon('alert', 'fg-danger'), state.boardError));
     const banner = batchBanner();
     if (banner) nodes.push(banner);
+    nodes.push(...[filterBar.activeBar(), bulk.bar()].filter(Boolean));
     if (!state.sections.length && !state.loading) nodes.push(h('div', { class: 'flash warn' }, 'Nenhuma fonte configurada. Use Configurar › Fontes.'));
     for (const section of state.sections) {
-      const items = section.items.filter(visible);
+      const items = filterBar.sort(section.items.filter(visible));
       const isCollapsed = state.collapsed.includes(section.id);
       nodes.push(
         h(
@@ -3827,6 +3835,7 @@
       case 'settings':
         state.settings = message.settings;
         applyTheme();
+        filterBar.syncHeader();
         if (state.detail) renderDetail();
         break;
       case 'taskStages':
@@ -3884,6 +3893,7 @@
         state.boardError = undefined;
         renderStatus();
         renderList();
+        metrics.onBoard();
         break;
       case 'error':
         if (message.scope === 'refresh' || message.scope === 'ready') {
@@ -3909,7 +3919,7 @@
     }
     if (event.key === 'r') refresh();
     if (event.key === 'j' || event.key === 'k') {
-      const items = state.sections.filter((section) => !state.collapsed.includes(section.id)).flatMap((section) => section.items.filter(visible));
+      const items = state.sections.filter((section) => !state.collapsed.includes(section.id)).flatMap((section) => filterBar.sort(section.items.filter(visible)));
       const index = items.findIndex((pr) => pr.url === state.selected);
       const next = items[Math.min(Math.max(index + (event.key === 'j' ? 1 : -1), 0), items.length - 1)];
       if (next) select(next.url);
@@ -3930,7 +3940,12 @@
     }
   });
 
-  app.append(buildHeader(), layoutEl);
+  const uniqueItems = () => [...new Map(allItems().map((pr) => [pr.url, pr])).values()];
+  const filterBar = window.FilterBar.create({ h, icon, avatar, label, state, persist, renderList, call, toast, openPopover, closePopover, allItems: uniqueItems });
+  const bulk = window.Bulk.create({ h, icon, state, renderList, call, send, toast, openModal, closeModal, refresh, batchModal, allItems: uniqueItems, visibleItems: () => uniqueItems().filter(visible) });
+  const metrics = window.Metrics.create({ h, icon, state, persist, call, select, allItems: uniqueItems, layoutEl });
+
+  app.append(buildHeader(), layoutEl, metrics.el);
   document.getElementById('app').append(app);
   renderChips();
   renderBell();

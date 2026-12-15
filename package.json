@@ -744,6 +744,85 @@
           "type": "string",
           "default": "",
           "description": "Modelo do Codex na revisão (repassado em --model). Vazio usa o padrão do seu Codex CLI."
+        },
+        "prClaude.savedFilters": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "filters": {
+                "type": "object",
+                "properties": {
+                  "authors": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "S",
+                        "M",
+                        "L"
+                      ]
+                    }
+                  },
+                  "ci": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "yellow",
+                        "green",
+                        "none"
+                      ]
+                    }
+                  },
+                  "olderThan": {
+                    "type": "number"
+                  },
+                  "blockingMe": {
+                    "type": "boolean"
+                  },
+                  "waitingAuthor": {
+                    "type": "boolean"
+                  },
+                  "noReviewer": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "sort": {
+                "type": "string",
+                "enum": [
+                  "newest",
+                  "oldest",
+                  "largest",
+                  "smallest",
+                  "ciRed",
+                  "mostCommented"
+                ]
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "markdownDescription": "Filtros salvos da lista do painel, escolhidos pelo seletor **Filtros salvos** no cabeçalho. Cada item tem `name`, `filters` (autores, labels, tamanho `S`/`M`/`L`, CI `red`/`yellow`/`green`/`none`, `olderThan` em dias, `blockingMe`, `waitingAuthor`, `noReviewer`) e `sort`."
         }
       }
     },

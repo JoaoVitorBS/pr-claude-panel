@@ -508,6 +508,16 @@
           },
           "default": {},
           "markdownDescription": "Contexto extra por repositório (nome do repo, sem o dono), somado às regras lidas da branch base. Use para o que não está em arquivo do próprio repo, como \"as regras de deploy estão no AGENTS.md do com.audax\". Aceita `${url}`, `${number}`, `${base}`, `${head}`."
+        },
+        "prClaude.readOnlyReview": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Revisão só leitura: no Revisar, na escolha de skill, na revisão em lote e no terminal, o Claude roda com `--disallowedTools` bloqueando Edit/Write e comandos que mudam estado (`git commit/push/checkout/reset/stash…`, `gh pr merge/review/comment…`, `gh api` com método de escrita). A próxima pergunta livre no chat volta ao modo normal."
+        },
+        "prClaude.reviewInWorktree": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Na revisão pelo chat e em lote, ler o código no head da PR: monta um worktree temporário (`git fetch origin pull/<n>/head` + `git worktree add --detach`) na pasta da extensão, sem mexer na branch nem nos arquivos da cópia local. Só quando a PR tem clone no workspace. Worktrees com mais de 1 dia são apagados."
         }
       }
     },

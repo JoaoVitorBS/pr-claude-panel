@@ -1,6 +1,7 @@
 (function () {
   const { h, icon, ago, time, duration, avatar, label, markdown, diffstat } = window.UI;
   const Findings = window.Findings;
+  const Consensus = window.Consensus;
   const vscode = acquireVsCodeApi();
   const saved = vscode.getState() ?? {};
 
@@ -362,7 +363,7 @@
       'span',
       {
         class: `batch-badge ${look[1]}`,
-        title: [item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]), item.command && `Comando: ${item.command.split(' ')[0]}`, spent(item) && `Tempo e custo: ${spent(item)}`, item.note].filter(Boolean).join('\n'),
+        title: [item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]), item.command && `Comando: ${item.command.split(' ')[0]}`, item.engines && item.engines !== 'Claude' && `Revisão: ${item.engines}`, spent(item) && `Tempo e custo: ${spent(item)}`, item.note].filter(Boolean).join('\n'),
         onClick: (event) => {
           event.stopPropagation();
           state.chatOpen = true;
@@ -403,6 +404,7 @@
       { title: 'Skill ou comando de review usado em todas as PRs marcadas; quando o repositório não tiver, vale o padrão dele' },
       batchCommandOptions().map(([value, text]) => h('option', { value }, text)),
     );
+    const engines = Consensus.engineSelect(state.settings?.reviewEngines);
     const list = h(
       'div',
       { class: 'batch-list' },
@@ -429,7 +431,7 @@
         'div',
         { class: 'modal-body' },
         h('p', { class: 'muted' }, 'Cada PR é revisada no chat dela, na pasta do repositório, com o comando de review do repositório e as regras e o contexto de domínio lidos da branch base. Nada é postado no GitHub.'),
-        h('div', { class: 'row', style: { gap: '8px', marginBottom: '8px', alignItems: 'center' } }, all, none, h('span', { style: { flex: '1' } }), h('span', { class: 'muted' }, 'Review com'), command, h('span', { class: 'muted' }, 'Simultâneas'), concurrency),
+        h('div', { class: 'row', style: { gap: '8px', marginBottom: '8px', alignItems: 'center' } }, all, none, h('span', { style: { flex: '1' } }), h('span', { class: 'muted' }, 'Revisor'), engines, h('span', { class: 'muted' }, 'Review com'), command, h('span', { class: 'muted' }, 'Simultâneas'), concurrency),
         list,
       ),
       footer: [
@@ -447,7 +449,7 @@
                 state.settings = { ...state.settings, batchConcurrency: chosen };
                 await call('saveSettings', { settings: { batchConcurrency: chosen } });
               }
-              await call('batchStart', { prs, command: command.value || undefined });
+              await call('batchStart', { prs, command: command.value || undefined, engines: engines.value.split(',') });
               toast(`${prs.length} PR(s) na fila de revisão.`);
             },
           },
@@ -769,10 +771,12 @@
   async function askClaude(kind, pr, question) {
     const ref = prRef(pr);
     const review = kind === 'review' || kind === 'delta';
+    const engines = kind === 'review' ? Consensus.engines(state.settings?.reviewEngines) : undefined;
+    if (engines && !engines.includes('claude')) return chatSend(pr, 'Revisão pelo Codex', true, engines);
     if (state.settings?.claudeConfirm === false && kind !== 'ask') {
       if (claudeTarget() === 'chat') {
         const preview = await call('previewPrompt', { kind, pr: ref, question });
-        chatSend(pr, preview.prompt, review);
+        chatSend(pr, preview.prompt, review, engines);
         return;
       }
       send('claude', { kind, pr: ref, question, target: claudeTarget() });
@@ -816,14 +820,15 @@
         state.target = target;
         persist();
         closeModal();
-        chatSend(pr, area.value, review);
+        chatSend(pr, area.value, review, engines);
         return;
       }
       send('claude', { kind, pr: ref, prompt: area.value, target });
       state.target = target;
       persist();
       closeModal();
-      toast(target === 'panel' ? 'Pedido aberto no Claude Code: confira e dê Enter.' : 'Claude iniciado no terminal.');
+      const codexNote = Consensus.usesCodex(engines) ? ' O Codex só revisa no chat do painel, então ficou de fora.' : '';
+      toast(`${target === 'panel' ? 'Pedido aberto no Claude Code: confira e dê Enter.' : 'Claude iniciado no terminal.'}${codexNote}`);
     };
     area.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit();
@@ -2680,6 +2685,15 @@
         'div',
         { class: 'popover', style: { width: '440px' } },
         h('div', { class: 'popover-head' }, `Como revisar ${pr.repo} #${pr.number}`),
+        h(
+          'div',
+          { class: 'popover-filter', style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+          h('span', { class: 'muted' }, 'Revisor'),
+          Consensus.engineSwitch(state.settings?.reviewEngines, (reviewEngines) => {
+            state.settings = { ...state.settings, reviewEngines };
+            call('saveSettings', { settings: { reviewEngines } });
+          }),
+        ),
         h('div', { class: 'popover-filter' }, filter),
         list,
         h('label', { class: 'popover-foot', style: { justifyContent: 'flex-start', alignItems: 'center', cursor: 'pointer' } }, saveDefault, ` Usar como padrão de ${pr.repo}`),
@@ -2815,18 +2829,18 @@
     if (state.detail) renderDetail();
   }
 
-  async function chatSend(pr, text, review) {
+  async function chatSend(pr, text, review, engines) {
     const body = text.trim();
     if (!body) return;
     state.chatOpen = true;
     persist();
     if (state.selected !== pr.url) await select(pr.url);
     const chat = chatFor(pr.url);
-    chat.busy = true;
+    chat.busy = !engines || engines.includes('claude');
     renderChat();
     if (state.detail) renderDetail();
     try {
-      await call('chatSend', { url: pr.url, pr: prRef(pr), text: body, review: Boolean(review) });
+      await call('chatSend', { url: pr.url, pr: prRef(pr), text: body, review: Boolean(review), engines });
     } catch (error) {
       chat.busy = false;
       toast(`O chat falhou: ${error.message}`, 'bad');
@@ -2910,6 +2924,8 @@
 
   function lastAnswer(chat) {
     const items = chat.items;
+    const engine = Consensus.lastAnswer(items);
+    if (engine !== undefined) return engine || undefined;
     const last = items.length - 1;
     if (last < 0 || items[last].role !== 'result' || items[last].isError) return undefined;
     for (let i = last - 1; i >= 0; i--) {
@@ -2933,7 +2949,7 @@
     return h(
       'div',
       { class: 'publish-bar' },
-      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` Claude sugere ${DECISION[suggested].short}` : ' Publicar no GitHub', count ? ` · ${plural(count, 'achado na linha', 'achados na linha')}` : ''),
+      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` ${Consensus.author(chat.items)} sugere ${DECISION[suggested].short}` : ' Publicar no GitHub', count ? ` · ${plural(count, 'achado na linha', 'achados na linha')}` : ''),
       h('span', { style: { flex: '1' } }),
       h('button', { class: 'btn xs', title: 'Publica a resposta como review de comentário, sem aprovar nem pedir mudanças', onClick: () => publishReview(pr, text, 'comment') }, icon('comment'), 'Só comentar'),
       h(
@@ -2972,6 +2988,7 @@
           'div',
           { class: 'finding-row', title: finding.body },
           h('span', { class: `pill-badge ${SEVERITY_TONE[finding.severity] ?? ''}` }, finding.severity),
+          Consensus.originPill(finding),
           h('code', { class: 'finding-loc' }, findingPlace(finding)),
           h('span', { class: 'finding-text' }, findingHeadline(finding.body)),
         ),
@@ -3004,7 +3021,7 @@
       h(
         'div',
         { class: 'finding-item-head' },
-        h('label', { class: 'finding-check' }, box, h('span', { class: `pill-badge ${SEVERITY_TONE[finding.severity] ?? ''}` }, finding.severity), h('code', { class: 'finding-loc' }, findingPlace(located ?? finding))),
+        h('label', { class: 'finding-check' }, box, h('span', { class: `pill-badge ${SEVERITY_TONE[finding.severity] ?? ''}` }, finding.severity), Consensus.originPill(finding), h('code', { class: 'finding-loc' }, findingPlace(located ?? finding))),
         h('span', { style: { flex: '1' } }),
         where,
       ),
@@ -3155,6 +3172,10 @@
         return h('div', { class: 'chat-user' }, md(item.text));
       case 'assistant':
         return assistantItem(item.text);
+      case 'codex':
+        return Consensus.codexCard(item, assistantItem);
+      case 'consensus':
+        return Consensus.consensusCard(item);
       case 'tool':
         return toolItem(item, false);
       case 'permission':

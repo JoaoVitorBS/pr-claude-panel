@@ -633,6 +633,31 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Na revisão pelo chat e em lote, ler o código no head da PR: monta um worktree temporário (`git fetch origin pull/<n>/head` + `git worktree add --detach`) na pasta da extensão, sem mexer na branch nem nos arquivos da cópia local. Só quando a PR tem clone no workspace. Worktrees com mais de 1 dia são apagados."
+        },
+        "prClaude.reviewEngines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [
+            "claude"
+          ],
+          "markdownDescription": "Quem revisa no **Revisar** do chat e na revisão em lote: `[\"claude\"]`, `[\"codex\"]` ou `[\"claude\", \"codex\"]`. Com os dois, eles rodam em paralelo e o chat mostra o consenso (achados dos dois, só do Claude, só do Codex) e o veredito combinado. O Codex roda pelo Codex CLI (`npm i -g @openai/codex` e `codex login`, com a sua conta), sempre em sandbox só leitura."
+        },
+        "prClaude.codexExecutable": {
+          "type": "string",
+          "default": "codex",
+          "description": "Executável do Codex CLI usado na revisão com o Codex."
+        },
+        "prClaude.codexModel": {
+          "type": "string",
+          "default": "",
+          "description": "Modelo do Codex na revisão (repassado em --model). Vazio usa o padrão do seu Codex CLI."
         }
       }
     },

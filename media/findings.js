@@ -7,6 +7,7 @@
   const OPEN_FENCE = /```[ \t]*achados\b/i;
   const SEVERITY = { alta: 'alta', high: 'alta', média: 'média', media: 'média', medium: 'média', baixa: 'baixa', low: 'baixa' };
   const EVENTS = { approve: 'APPROVE', requestChanges: 'REQUEST_CHANGES', comment: 'COMMENT' };
+  const ORIGINS = ['both', 'claude', 'codex'];
 
   function normalizePath(value) {
     return String(value ?? '')
@@ -23,7 +24,8 @@
     if (!path || !Number.isInteger(line) || line < 1 || !body) return undefined;
     const side = String(raw.side ?? 'RIGHT').toUpperCase() === 'LEFT' ? 'LEFT' : 'RIGHT';
     const severity = SEVERITY[String(raw.severity ?? '').trim().toLowerCase()] ?? 'média';
-    return { path, line, side, severity, body };
+    const origin = ORIGINS.includes(raw.origin) ? raw.origin : undefined;
+    return origin ? { path, line, side, severity, body, origin } : { path, line, side, severity, body };
   }
 
   function parseFindings(text) {

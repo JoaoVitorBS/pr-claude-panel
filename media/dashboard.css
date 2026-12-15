@@ -2812,6 +2812,86 @@ body.density-compact .comment-body {
   font-size: 12px;
 }
 
+.findings {
+  margin-top: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.findings-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  color: var(--fg-muted);
+  background: var(--bg-muted);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.finding-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+.finding-row + .finding-row {
+  border-top: 1px solid var(--border-muted);
+}
+
+.finding-loc {
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.finding-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finding-list {
+  display: grid;
+  gap: 8px;
+}
+
+.finding-item {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.finding-item.off {
+  opacity: 0.55;
+}
+
+.finding-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.finding-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.finding-item textarea {
+  font-size: 12px;
+}
+
 .split {
   display: inline-flex;
 }

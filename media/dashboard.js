@@ -1,5 +1,6 @@
 (function () {
   const { h, icon, ago, time, duration, avatar, label, markdown, diffstat } = window.UI;
+  const Findings = window.Findings;
   const vscode = acquireVsCodeApi();
   const saved = vscode.getState() ?? {};
 
@@ -2835,10 +2836,11 @@
     if (!text || !pr) return undefined;
     const suggested = verdictOf(text);
     const decide = suggested ?? 'comment';
+    const count = Findings.parseFindings(text).findings?.length;
     return h(
       'div',
       { class: 'publish-bar' },
-      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` Claude sugere ${DECISION[suggested].short}` : ' Publicar no GitHub'),
+      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` Claude sugere ${DECISION[suggested].short}` : ' Publicar no GitHub', count ? ` · ${plural(count, 'achado na linha', 'achados na linha')}` : ''),
       h('span', { style: { flex: '1' } }),
       h('button', { class: 'btn xs', title: 'Publica a resposta como review de comentário, sem aprovar nem pedir mudanças', onClick: () => publishReview(pr, text, 'comment') }, icon('comment'), 'Só comentar'),
       h(
@@ -2850,10 +2852,162 @@
     );
   }
 
+  function plural(count, one, many) {
+    return `${count} ${count === 1 ? one : many}`;
+  }
+
+  const SEVERITY_TONE = { alta: 'danger', média: 'attention', baixa: '' };
+
+  function findingPlace(finding) {
+    return `${finding.path}:${finding.line}${finding.side === 'LEFT' ? ' (linha removida)' : ''}`;
+  }
+
+  function findingHeadline(body) {
+    const line = String(body).split('\n').find((one) => one.trim()) ?? '';
+    const plain = line.replace(/[`*_>#]/g, '').trim();
+    return plain.length > 160 ? `${plain.slice(0, 157)}…` : plain;
+  }
+
+  function findingsSummary(findings) {
+    if (!findings.length) return h('div', { class: 'chat-note' }, icon('check', 'fg-success'), ' Nenhum achado para comentar na linha.');
+    return h(
+      'div',
+      { class: 'findings' },
+      h('div', { class: 'findings-head' }, icon('comment'), ` ${plural(findings.length, 'achado vira comentário na linha', 'achados viram comentário na linha')} ao publicar`),
+      findings.map((finding) =>
+        h(
+          'div',
+          { class: 'finding-row', title: finding.body },
+          h('span', { class: `pill-badge ${SEVERITY_TONE[finding.severity] ?? ''}` }, finding.severity),
+          h('code', { class: 'finding-loc' }, findingPlace(finding)),
+          h('span', { class: 'finding-text' }, findingHeadline(finding.body)),
+        ),
+      ),
+    );
+  }
+
+  function assistantItem(text) {
+    const parsed = Findings.parseFindings(text);
+    if (parsed.error) {
+      return h('div', { class: 'chat-assistant' }, md(text), h('div', { class: 'chat-note fg-attention' }, icon('alert'), ` ${parsed.error} Ao publicar, a review sai só com o texto.`));
+    }
+    return h('div', { class: 'chat-assistant' }, md(parsed.text), parsed.findings && findingsSummary(parsed.findings));
+  }
+
+  function findingEditor(finding, located) {
+    const box = h('input', { type: 'checkbox', checked: finding.on });
+    const area = h('textarea', { rows: Math.min(8, Math.max(3, finding.body.split('\n').length + 1)), value: finding.body });
+    const item = h('div', { class: `finding-item${finding.on ? '' : ' off'}` });
+    box.addEventListener('change', () => {
+      finding.on = box.checked;
+      item.classList.toggle('off', !finding.on);
+    });
+    area.addEventListener('input', () => (finding.body = area.value));
+    let where;
+    if (!located) where = h('span', { class: 'muted' }, h('span', { class: 'spinner' }), ' conferindo o diff…');
+    else if (located.inDiff) where = h('span', { class: 'fg-success' }, icon('check'), ' na linha');
+    else where = h('span', { class: 'fg-attention', title: located.reason }, icon('alert'), ` fora do diff (${located.reason}): vai no corpo da review`);
+    item.append(
+      h(
+        'div',
+        { class: 'finding-item-head' },
+        h('label', { class: 'finding-check' }, box, h('span', { class: `pill-badge ${SEVERITY_TONE[finding.severity] ?? ''}` }, finding.severity), h('code', { class: 'finding-loc' }, findingPlace(located ?? finding))),
+        h('span', { style: { flex: '1' } }),
+        where,
+      ),
+      area,
+    );
+    return item;
+  }
+
+  async function diffFiles(pr) {
+    if (state.files[pr.url]) return state.files[pr.url];
+    const { files } = await call('files', { url: pr.url, nameWithOwner: pr.nameWithOwner, number: pr.number });
+    state.files[pr.url] = files;
+    return files;
+  }
+
   function publishReview(pr, text, initial) {
+    const parsed = Findings.parseFindings(text);
+    if (!parsed.findings?.length) return publishText(pr, text, initial);
+    let decision = initial;
+    let located;
+    const suggested = verdictOf(text);
+    const findings = parsed.findings.map((finding) => ({ ...finding, on: true }));
+    const { tabs, body, area } = writer({ value: reviewBody(parsed.text), rows: 8 });
+    const list = h('div', { class: 'finding-list' });
+    const outsideNote = h('small', { class: 'muted' });
+    const drawList = () => {
+      list.replaceChildren(...findings.map((finding, index) => findingEditor(finding, located?.[index])));
+      const outside = located?.filter((one) => !one.inDiff).length ?? 0;
+      outsideNote.textContent = outside ? `${plural(outside, 'achado fora do diff entra', 'achados fora do diff entram')} no fim do resumo, com arquivo:linha.` : '';
+    };
+    drawList();
+    diffFiles(pr)
+      .then((files) => {
+        located = Findings.locate(findings, files);
+        drawList();
+      })
+      .catch((error) => {
+        list.prepend(h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` Não consegui ler o diff (${error.message}). Ao publicar, a extensão confere de novo.`));
+      });
+    const seg = h('span', { class: 'segmented' });
+    const submit = h('button', {});
+    const draw = () => {
+      seg.replaceChildren(
+        ...Object.entries(DECISION).map(([key, look]) =>
+          h(
+            'button',
+            {
+              class: decision === key ? 'on' : '',
+              onClick: () => {
+                decision = key;
+                draw();
+              },
+            },
+            icon(look.icon),
+            look.label,
+            suggested === key ? ' (sugerido)' : '',
+          ),
+        ),
+      );
+      submit.className = `btn ${DECISION[decision].tone}`;
+      submit.replaceChildren(icon(DECISION[decision].icon), decision === 'comment' ? 'Publicar comentário' : `Publicar e ${DECISION[decision].short}`);
+    };
+    draw();
+    const go = () => {
+      const summary = area.value.trim();
+      if (decision !== 'approve' && !summary) return area.focus();
+      const chosen = findings.filter((one) => one.on && one.body.trim()).map(({ on, ...one }) => ({ ...one, body: one.body.trim() }));
+      if (!chosen.length) return act(decision === 'comment' ? 'reviewComment' : decision, { body: summary }, DECISION[decision].done);
+      const inline = located ? Findings.locate(chosen, state.files[pr.url] ?? []).filter((one) => one.inDiff).length : undefined;
+      const done = inline === undefined ? DECISION[decision].done : `${DECISION[decision].done} ${plural(inline, 'comentário na linha', 'comentários na linha')}.`;
+      act('submitReview', { decision, summary, findings: chosen }, done);
+    };
+    submit.addEventListener('click', go);
+    area.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go();
+    });
+    openModal({
+      title: `Publicar a review em ${pr.repo} #${pr.number}`,
+      wide: true,
+      body: h(
+        'div',
+        { class: 'modal-body' },
+        h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('span', { class: 'muted' }, 'Decisão'), seg),
+        h('div', { class: 'field' }, h('label', {}, 'Resumo (corpo da review)'), h('div', { class: 'editor' }, tabs, body), outsideNote),
+        h('div', { class: 'field' }, h('label', {}, `Comentários na linha (${findings.length})`), list),
+        h('small', { class: 'muted' }, 'Sai uma review só, com o resumo e os comentários marcados, pela sua conta do GitHub. Ctrl+Enter no resumo publica.'),
+      ),
+      footer: [h('button', { class: 'btn', onClick: closeModal }, 'Cancelar'), submit],
+    });
+    area.focus();
+  }
+
+  function publishText(pr, text, initial) {
     let decision = initial;
     const suggested = verdictOf(text);
-    const { tabs, body, area } = writer({ value: reviewBody(text), rows: 14 });
+    const { tabs, body, area } = writer({ value: reviewBody(Findings.parseFindings(text).text), rows: 14 });
     const seg = h('span', { class: 'segmented' });
     const submit = h('button', {});
     const draw = () => {
@@ -2907,7 +3061,7 @@
       case 'user':
         return h('div', { class: 'chat-user' }, md(item.text));
       case 'assistant':
-        return h('div', { class: 'chat-assistant' }, md(item.text));
+        return assistantItem(item.text);
       case 'tool':
         return toolItem(item, false);
       case 'permission':
@@ -2936,7 +3090,7 @@
       const chat = chatFor(state.selected);
       if (!liveEl) return renderChat();
       const stick = nearBottom();
-      liveEl.replaceChildren(chat.live ? md(chat.live) : '');
+      liveEl.replaceChildren(chat.live ? md(Findings.liveText(chat.live)) : '');
       liveEl.style.display = chat.live ? '' : 'none';
       if (stick) scrollChatToBottom();
     });
@@ -3222,7 +3376,7 @@
       }
     });
 
-    liveEl = h('div', { class: 'chat-assistant live', style: { display: chat.live ? '' : 'none' } }, chat.live ? md(chat.live) : '');
+    liveEl = h('div', { class: 'chat-assistant live', style: { display: chat.live ? '' : 'none' } }, chat.live ? md(Findings.liveText(chat.live)) : '');
     const quick = [
       ['Revisar esta PR', () => pr && askClaude('review', pr)],
       ['Resumir', () => pr && askClaude('summary', pr)],

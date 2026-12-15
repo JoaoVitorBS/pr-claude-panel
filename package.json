@@ -494,6 +494,12 @@
           "default": "pt-BR",
           "markdownDescription": "Idioma das respostas do Claude (chat do painel, painel do Claude Code e terminal), inclusive de comandos e skills com relatório em inglês, como `/code-review`. Vazio deixa o Claude decidir."
         },
+        "prClaude.lineCommentStyle": {
+          "type": "string",
+          "default": "Escreva informal, direto, como um colega de time, em três partes curtas: o que está errado naquela linha; a regra que isso quebra, citando o arquivo de regra do repositório quando houver (AGENTS.md, CLAUDE.md, uma ADR, a techspec); e como deveria ficar, com o trecho de código quando ajudar. Sem emoji, sem cabeçalho e sem repetir o caminho do arquivo.",
+          "editPresentation": "multilineText",
+          "markdownDescription": "Como o Claude escreve cada achado que vira comentário na linha ao publicar a review do chat. Vazio usa o estilo padrão."
+        },
         "prClaude.batchConcurrency": {
           "type": "number",
           "default": 2,

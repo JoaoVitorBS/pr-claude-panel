@@ -3586,6 +3586,7 @@
         metaLine(pr),
         githubBar(pr),
         claudeBar(pr),
+        author?.buttons(pr),
         h(
           'div',
           { class: 'tabnav' },
@@ -3907,6 +3908,23 @@
       renderDetail();
       if (state.tab === 'files') loadFiles();
     }
+  });
+
+  const author = window.Author?.create({
+    h,
+    icon,
+    md,
+    call,
+    send,
+    toast,
+    openModal,
+    closeModal,
+    writer,
+    chatItemView,
+    prRef,
+    renderDetail: () => state.detail && renderDetail(),
+    openChat: () => !state.chatOpen && toggleChat(true),
+    reload: (url) => (state.selected === url ? Promise.all([loadDetail(), refresh(true)]) : refresh(true)),
   });
 
   app.append(buildHeader(), layoutEl);

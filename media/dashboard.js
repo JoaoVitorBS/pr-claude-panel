@@ -98,6 +98,8 @@
 
   const md = (text, empty) => markdown(text, external, empty);
 
+  const flow = window.Flow?.mount({ h, icon, ago, call, send, select, askClaude, toast, rerender: (changed) => (renderList(), state.detail && changed(state.detail) && renderDetail()) });
+
   const toastStack = h('div', { class: 'toast-stack' });
   document.body.append(toastStack);
 
@@ -251,6 +253,7 @@
       h('span', { style: { flex: '1' } }),
       statusEl,
       bellEl,
+      flow?.headerButton(),
       h('button', { class: 'btn sm', title: 'Atualizar (r)', onClick: () => refresh() }, icon('sync'), 'Atualizar'),
       h('button', { class: 'btn sm', title: 'Configurar', onClick: () => openSettings() }, icon('gear'), 'Configurar'),
     );
@@ -535,6 +538,7 @@
           batchBadge(pr),
           chatBusyBadge(pr),
           changedBadge(pr),
+          flow?.rowBadges(pr),
         ),
         h('div', { class: 'sub' }, h('span', { class: 'branch' }, pr.base), h('span', {}, '←'), h('span', { class: 'branch', title: pr.head }, pr.head)),
       ),
@@ -3586,6 +3590,7 @@
         metaLine(pr),
         githubBar(pr),
         claudeBar(pr),
+        flow?.detailBanner(pr),
         h(
           'div',
           { class: 'tabnav' },

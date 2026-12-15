@@ -288,6 +288,129 @@
           "default": "/gitflow ${url}",
           "markdownDescription": "Comando enviado por **Ajustar ao Git Flow com Claude**. Mesmas variáveis de `reviewPrompts`."
         },
+        "prClaude.flow": {
+          "type": "object",
+          "default": {},
+          "properties": {
+            "defaults": {
+              "type": "object",
+              "properties": {
+                "stages": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Branches das etapas, em ordem; a última é produção. Ex.: [\"develop\", \"staging\", \"main\"]."
+                },
+                "acceptance": {
+                  "type": "object",
+                  "description": "Como se reconhece o aceite na PR mais recente de cada item para a etapa de aceite.",
+                  "properties": {
+                    "stage": {
+                      "type": "string",
+                      "description": "Etapa em que o aceite é dado. Padrão: a penúltima."
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Label que marca o aceite."
+                    },
+                    "check": {
+                      "type": "string",
+                      "description": "Nome de um check que precisa estar verde."
+                    },
+                    "approved": {
+                      "type": "boolean",
+                      "description": "Exige a PR aprovada."
+                    },
+                    "per": {
+                      "type": "string",
+                      "enum": [
+                        "branch",
+                        "demand"
+                      ],
+                      "description": "Item = branch (padrão) ou demanda: vale a PR mais recente de cada um."
+                    }
+                  }
+                },
+                "release": {
+                  "type": "object",
+                  "properties": {
+                    "branch": {
+                      "type": "string",
+                      "description": "Expressão regular do nome da branch do pacote de release, aberto para produção. Ex.: ^release[/-]"
+                    },
+                    "guardCheck": {
+                      "type": "string",
+                      "description": "Check que guarda o pacote, mostrado à parte."
+                    },
+                    "excludedSection": {
+                      "type": "string",
+                      "description": "Expressão regular do título da seção do corpo do pacote que lista o que ficou de fora; o motivo sai da coluna Motivo/Reason da tabela."
+                    }
+                  }
+                },
+                "demand": {
+                  "type": "string",
+                  "description": "Expressão regular do código da demanda (ex.: ABC-\\d+). Branch de trabalho sem ele recebe aviso."
+                },
+                "exempt": {
+                  "type": "string",
+                  "description": "Expressão regular das branches isentas de demanda e fora dos itens (ex.: ^(hotfix|release)/)."
+                },
+                "passage": {
+                  "type": "array",
+                  "description": "Branches de passagem (resolvem conflito com uma etapa). O grupo nomeado (?<work>...) dá a branch de trabalho; sem ele, vale a mesma demanda.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pattern": {
+                        "type": "string"
+                      },
+                      "requireWorkPr": {
+                        "type": "boolean",
+                        "description": "Avisa quando não há PR da branch de trabalho para a mesma base. Padrão: true."
+                      }
+                    }
+                  }
+                },
+                "bases": {
+                  "type": "array",
+                  "description": "Para onde cada tipo de branch pode abrir PR. Ex.: { \"branch\": \"^hotfix/\", \"to\": [\"main\"] }.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "branch": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "staleDays": {
+                  "type": "number",
+                  "description": "Dias na mesma etapa para a PR contar como parada. 0 desliga."
+                },
+                "windowDays": {
+                  "type": "number",
+                  "description": "Só PRs mergeadas nos últimos N dias entram na visão de promoção. 0 = as 100 mais recentes de cada etapa."
+                }
+              }
+            },
+            "repos": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              },
+              "description": "Repositórios com o fluxo ligado (dono/nome); cada um aceita as mesmas chaves de defaults, que ele sobrescreve."
+            }
+          },
+          "markdownDescription": "Git Flow: liga a tela **Promoção** (o que falta subir de uma etapa para a outra, o que espera aceite e o que está no pacote de release, por demanda) e os avisos de fluxo na lista e na PR. `defaults` vale para todos; `repos` liga o fluxo por repositório (`dono/nome`) e sobrescreve o que mudar. As expressões regulares não diferenciam maiúsculas. Vazio fica desligado. Ex.: `{ \"defaults\": { \"stages\": [\"develop\", \"staging\", \"main\"], \"acceptance\": { \"label\": \"accepted\" }, \"release\": { \"branch\": \"^release/\" }, \"demand\": \"ABC-\\\\d+\", \"staleDays\": 7 }, \"repos\": { \"acme/app\": {} } }`."
+        },
         "prClaude.statusBarOwner": {
           "type": "string",
           "default": "",

@@ -34,6 +34,7 @@
     editingTitle: false,
     meta: {},
     batch: {},
+    reviewed: {},
     rulesOpen: false,
     taskStages: {},
   };
@@ -48,6 +49,27 @@
     canceled: ['skip', 'fg-muted', 'Cancelada'],
   };
   const BATCH_ACTIVE = ['queued', 'preparing', 'running', 'waiting'];
+
+  function elapsed(ms) {
+    const seconds = Math.round((Number(ms) || 0) / 1000);
+    if (seconds < 60) return `${seconds}s`;
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes} min`;
+    return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  function money(usd) {
+    return `US$ ${(Number(usd) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function spent({ ms, cost }) {
+    return [ms && elapsed(ms), typeof cost === 'number' && money(cost)].filter(Boolean).join(' · ');
+  }
+
+  function outdatedReviewOid(pr) {
+    const entry = state.reviewed[pr.url];
+    return entry?.oid && pr.headOid && entry.oid !== pr.headOid ? entry.oid : undefined;
+  }
 
   const pending = new Map();
   let nextId = 1;
@@ -340,7 +362,7 @@
       'span',
       {
         class: `batch-badge ${look[1]}`,
-        title: [item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]), item.command && `Comando: ${item.command.split(' ')[0]}`, item.note].filter(Boolean).join('\n'),
+        title: [item.error ?? (item.status === 'done' ? 'Abra a PR para ler a revisão no chat' : look[2]), item.command && `Comando: ${item.command.split(' ')[0]}`, spent(item) && `Tempo e custo: ${spent(item)}`, item.note].filter(Boolean).join('\n'),
         onClick: (event) => {
           event.stopPropagation();
           state.chatOpen = true;
@@ -351,7 +373,19 @@
       item.status === 'running' || item.status === 'preparing' ? h('span', { class: 'spinner' }) : icon(look[0]),
       ` ${look[2]}`,
       item.status === 'done' && item.verdict ? ` · sugere ${DECISION[item.verdict].short}` : '',
+      typeof item.cost === 'number' ? h('span', { class: 'muted', style: { whiteSpace: 'nowrap' } }, `· ${money(item.cost)}`) : '',
     );
+  }
+
+  function changedBadge(pr) {
+    const old = outdatedReviewOid(pr);
+    if (!old || BATCH_ACTIVE.includes(state.batch[pr.url]?.status)) return undefined;
+    return h('span', { class: 'fg-attention', title: `O Claude revisou o commit ${old.slice(0, 7)}; o head agora é ${pr.headOid.slice(0, 7)}` }, icon('git-commit'), ' Mudou desde a revisão do Claude');
+  }
+
+  function chatBusyBadge(pr) {
+    if (!state.chats[pr.url]?.busy || BATCH_ACTIVE.includes(state.batch[pr.url]?.status)) return undefined;
+    return h('span', { class: 'fg-claude', title: 'O Claude está trabalhando no chat desta PR' }, h('span', { class: 'spinner' }), ' Claude trabalhando');
   }
 
   function batchModal(section, items) {
@@ -435,11 +469,17 @@
     const text = active
       ? `Revisão em lote: ${done + failed} de ${counted} concluídas`
       : `Revisão em lote concluída: ${done} pronta(s)${failed ? `, ${failed} com falha` : ''}`;
+    const measured = items.filter((item) => typeof item.cost === 'number' || item.ms);
+    const cost = measured.reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
+    const ms = measured.reduce((sum, item) => sum + (Number(item.ms) || 0), 0);
+    const totals = measured.length
+      ? h('small', { class: 'muted', style: { display: 'block' }, title: 'Custo somado das revisões e tempo somado do Claude em cada uma' }, `${measured.length} ${measured.length === 1 ? 'revisão' : 'revisões'} · ${money(cost)} · ${elapsed(ms)}`)
+      : undefined;
     return h(
       'div',
       { class: `flash ${failed && !active ? 'warn' : 'info'} batch-banner` },
       active ? h('span', { class: 'spinner' }) : icon(failed ? 'alert' : 'check-circle-fill'),
-      h('span', { style: { flex: '1' } }, text, waiting ? ` · ${waiting} aguardando a sua permissão` : ''),
+      h('span', { style: { flex: '1' } }, text, waiting ? ` · ${waiting} aguardando a sua permissão` : '', totals),
       active > 0 && h('button', { class: 'btn xs', onClick: () => send('batchStop') }, icon('stop'), 'Parar a fila'),
     );
   }
@@ -493,6 +533,8 @@
           pr.hasConflict && h('span', {}, '•'),
           pr.hasConflict && h('span', { class: 'fg-danger' }, icon('alert'), ' Conflito'),
           batchBadge(pr),
+          chatBusyBadge(pr),
+          changedBadge(pr),
         ),
         h('div', { class: 'sub' }, h('span', { class: 'branch' }, pr.base), h('span', {}, '←'), h('span', { class: 'branch', title: pr.head }, pr.head)),
       ),
@@ -594,6 +636,7 @@
     state.detail = undefined;
     state.detailError = undefined;
     persist();
+    markBatchSeen(url);
     renderList();
     detailEl.scrollTop = 0;
     loadChat();
@@ -668,7 +711,12 @@
   }
 
   function prRef(pr) {
-    return { url: pr.url, number: pr.number, title: pr.title, repo: pr.repo, nameWithOwner: pr.nameWithOwner, author: pr.author, base: pr.base, head: pr.head };
+    return { url: pr.url, number: pr.number, title: pr.title, repo: pr.repo, nameWithOwner: pr.nameWithOwner, author: pr.author, base: pr.base, head: pr.head, headOid: pr.headOid, reviewedOid: state.reviewed[pr.url]?.oid };
+  }
+
+  function markBatchSeen(url) {
+    const item = state.batch[url];
+    if (item?.status === 'done' && !item.seen) send('batchSeen', { url });
   }
 
   let modalEl;
@@ -720,10 +768,11 @@
 
   async function askClaude(kind, pr, question) {
     const ref = prRef(pr);
+    const review = kind === 'review' || kind === 'delta';
     if (state.settings?.claudeConfirm === false && kind !== 'ask') {
       if (claudeTarget() === 'chat') {
         const preview = await call('previewPrompt', { kind, pr: ref, question });
-        chatSend(pr, preview.prompt);
+        chatSend(pr, preview.prompt, review);
         return;
       }
       send('claude', { kind, pr: ref, question, target: claudeTarget() });
@@ -767,7 +816,7 @@
         state.target = target;
         persist();
         closeModal();
-        chatSend(pr, area.value);
+        chatSend(pr, area.value, review);
         return;
       }
       send('claude', { kind, pr: ref, prompt: area.value, target });
@@ -2690,6 +2739,13 @@
         h('button', { class: 'btn sm claude solid', title: `Revisar com ${reviewTemplateFor(pr.repo).split(' ')[0]}`, onClick: () => askClaude('review', pr) }, icon('sparkle-fill'), 'Revisar'),
         h('button', { class: 'btn sm claude solid', title: 'Escolher a skill ou o comando de review', onClick: (event) => reviewPicker(event.currentTarget, pr) }, icon('chevron-down')),
       ),
+      outdatedReviewOid(pr) &&
+        h(
+          'button',
+          { class: 'btn sm claude', title: `Chegaram commits depois da revisão do Claude: revisar só ${outdatedReviewOid(pr).slice(0, 7)}..${pr.headOid.slice(0, 7)}`, onClick: () => askClaude('delta', pr) },
+          icon('git-commit'),
+          'Revisar só o novo',
+        ),
       h('button', { class: 'btn sm', onClick: () => askClaude('summary', pr) }, 'Resumir'),
       failing && h('button', { class: 'btn sm', onClick: () => askClaude('ci', pr) }, 'Diagnosticar CI'),
       pr.hasConflict && h('button', { class: 'btn sm', onClick: () => askClaude('conflict', pr) }, 'Resolver conflito'),
@@ -2718,6 +2774,11 @@
     try {
       const { history } = await call('chatHistory', { url, pr: ref });
       const chat = chatFor(url);
+      if (!chat.loaded && history.busy && url === state.selected && !state.chatOpen) {
+        state.chatOpen = true;
+        persist();
+        if (state.detail) renderDetail();
+      }
       chat.items = history.items;
       chat.busy = history.busy;
       chat.live = history.live;
@@ -2752,7 +2813,7 @@
     if (state.detail) renderDetail();
   }
 
-  async function chatSend(pr, text) {
+  async function chatSend(pr, text, review) {
     const body = text.trim();
     if (!body) return;
     state.chatOpen = true;
@@ -2763,7 +2824,7 @@
     renderChat();
     if (state.detail) renderDetail();
     try {
-      await call('chatSend', { url: pr.url, pr: prRef(pr), text: body });
+      await call('chatSend', { url: pr.url, pr: prRef(pr), text: body, review: Boolean(review) });
     } catch (error) {
       chat.busy = false;
       toast(`O chat falhou: ${error.message}`, 'bad');
@@ -3097,9 +3158,10 @@
       case 'permission':
         return permissionItem(item, url);
       case 'result': {
-        const seconds = item.ms ? `${Math.round(item.ms / 1000)}s` : '';
-        if (item.isError) return h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` ${item.subtype === 'error_max_turns' ? 'Parou no limite de turnos.' : item.text || 'Terminou com erro.'}`);
-        return h('div', { class: 'chat-note' }, icon('check', 'fg-success'), ` Pronto${seconds ? ` em ${seconds}` : ''}`);
+        const seconds = item.ms ? elapsed(item.ms) : '';
+        const cost = typeof item.cost === 'number' ? ` · ${money(item.cost)}` : '';
+        if (item.isError) return h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` ${item.subtype === 'error_max_turns' ? 'Parou no limite de turnos.' : item.text || 'Terminou com erro.'}${cost}`);
+        return h('div', { class: 'chat-note', title: 'Tempo e custo informados pelo Claude Code para esta resposta' }, icon('check', 'fg-success'), ` Pronto${seconds ? ` em ${seconds}` : ''}${cost}`);
       }
       case 'error':
         return h('div', { class: 'chat-note fg-danger' }, icon('alert'), ` ${item.text}`);
@@ -3749,7 +3811,13 @@
         break;
       case 'batch':
         state.batch = message.items;
+        if (state.selected && document.visibilityState === 'visible') markBatchSeen(state.selected);
         renderList();
+        break;
+      case 'reviewed':
+        state.reviewed = message.heads ?? {};
+        renderList();
+        if (state.detail) renderDetail();
         break;
       case 'chatItem': {
         const chat = chatFor(message.url);
@@ -3761,6 +3829,7 @@
       case 'chatBusy':
         chatFor(message.url).busy = message.busy;
         if (message.url === state.selected) renderChat();
+        renderList();
         break;
       case 'chatLive':
         chatFor(message.url).live = message.text;

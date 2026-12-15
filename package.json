@@ -521,6 +521,16 @@
           "maximum": 4,
           "description": "Quantas PRs a revisão em lote revisa ao mesmo tempo."
         },
+        "prClaude.autoReview": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Quando chegar a notificação de que pediram a sua review numa PR aberta, colocar a PR na fila de revisão em lote do Claude. Nada é publicado no GitHub. Depende de `prClaude.notifications.enabled`."
+        },
+        "prClaude.deltaReviewPrompt": {
+          "type": "string",
+          "default": "Você já revisou a PR ${url} no commit ${old}; depois disso chegaram commits novos e o head agora é ${new}. Revise só o que mudou entre os dois: use gh api repos/${owner}/${repo}/compare/${old}...${new} (ou git diff ${old}..${new} no clone local). Diga o que os commits novos corrigem dos achados anteriores e o que trazem de novo. Não comente nada na PR. Feche com o veredito da PR inteira, considerando também o que já tinha sido revisado.",
+          "markdownDescription": "Pedido do botão **Revisar só o novo**, que aparece quando a PR recebeu commits depois da última revisão do Claude. Além das variáveis de `reviewPrompts`, aceita `${old}` (commit revisado) e `${new}` (head atual)."
+        },
         "prClaude.repoContext": {
           "type": "object",
           "additionalProperties": {

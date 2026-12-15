@@ -3615,6 +3615,7 @@
         metaLine(pr),
         githubBar(pr),
         claudeBar(pr),
+        author?.buttons(pr),
         h(
           'div',
           { class: 'tabnav' },
@@ -3944,6 +3945,22 @@
   const filterBar = window.FilterBar.create({ h, icon, avatar, label, state, persist, renderList, call, toast, openPopover, closePopover, allItems: uniqueItems });
   const bulk = window.Bulk.create({ h, icon, state, renderList, call, send, toast, openModal, closeModal, refresh, batchModal, allItems: uniqueItems, visibleItems: () => uniqueItems().filter(visible) });
   const metrics = window.Metrics.create({ h, icon, state, persist, call, select, allItems: uniqueItems, layoutEl });
+  const author = window.Author?.create({
+    h,
+    icon,
+    md,
+    call,
+    send,
+    toast,
+    openModal,
+    closeModal,
+    writer,
+    chatItemView,
+    prRef,
+    renderDetail: () => state.detail && renderDetail(),
+    openChat: () => !state.chatOpen && toggleChat(true),
+    reload: (url) => (state.selected === url ? Promise.all([loadDetail(), refresh(true)]) : refresh(true)),
+  });
 
   app.append(buildHeader(), layoutEl, metrics.el);
   document.getElementById('app').append(app);

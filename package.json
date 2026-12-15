@@ -633,6 +633,85 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Na revisão pelo chat e em lote, ler o código no head da PR: monta um worktree temporário (`git fetch origin pull/<n>/head` + `git worktree add --detach`) na pasta da extensão, sem mexer na branch nem nos arquivos da cópia local. Só quando a PR tem clone no workspace. Worktrees com mais de 1 dia são apagados."
+        },
+        "prClaude.savedFilters": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "filters": {
+                "type": "object",
+                "properties": {
+                  "authors": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "sizes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "S",
+                        "M",
+                        "L"
+                      ]
+                    }
+                  },
+                  "ci": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "yellow",
+                        "green",
+                        "none"
+                      ]
+                    }
+                  },
+                  "olderThan": {
+                    "type": "number"
+                  },
+                  "blockingMe": {
+                    "type": "boolean"
+                  },
+                  "waitingAuthor": {
+                    "type": "boolean"
+                  },
+                  "noReviewer": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "sort": {
+                "type": "string",
+                "enum": [
+                  "newest",
+                  "oldest",
+                  "largest",
+                  "smallest",
+                  "ciRed",
+                  "mostCommented"
+                ]
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "markdownDescription": "Filtros salvos da lista do painel, escolhidos pelo seletor **Filtros salvos** no cabeçalho. Cada item tem `name`, `filters` (autores, labels, tamanho `S`/`M`/`L`, CI `red`/`yellow`/`green`/`none`, `olderThan` em dias, `blockingMe`, `waitingAuthor`, `noReviewer`) e `sort`."
         }
       }
     },

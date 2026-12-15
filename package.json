@@ -123,6 +123,11 @@
         "command": "prClaude.copyPullUrl",
         "title": "Copiar a URL",
         "category": "PR com Claude"
+      },
+      {
+        "command": "prClaude.openTask",
+        "title": "Abrir o card da demanda",
+        "category": "PR com Claude"
       }
     ],
     "submenus": [
@@ -146,28 +151,33 @@
         },
         {
           "command": "prClaude.review",
-          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "when": "view == prClaude.tree && viewItem =~ /^prClaudePr(\\.task)?$/",
           "group": "inline@0"
         },
         {
           "command": "prClaude.openPullOnGithub",
-          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "when": "view == prClaude.tree && viewItem =~ /^prClaudePr(\\.task)?$/",
           "group": "inline@1"
         },
         {
           "submenu": "prClaude.menu",
-          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "when": "view == prClaude.tree && viewItem =~ /^prClaudePr(\\.task)?$/",
           "group": "0_claude@0"
         },
         {
           "command": "prClaude.openPullOnGithub",
-          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "when": "view == prClaude.tree && viewItem =~ /^prClaudePr(\\.task)?$/",
           "group": "1_open@1"
         },
         {
           "command": "prClaude.copyPullUrl",
-          "when": "view == prClaude.tree && viewItem == prClaudePr",
+          "when": "view == prClaude.tree && viewItem =~ /^prClaudePr(\\.task)?$/",
           "group": "1_open@2"
+        },
+        {
+          "command": "prClaude.openTask",
+          "when": "view == prClaude.tree && viewItem == prClaudePr.task",
+          "group": "1_open@3"
         }
       ],
       "view/title": [
@@ -238,6 +248,10 @@
         },
         {
           "command": "prClaude.copyPullUrl",
+          "when": "false"
+        },
+        {
+          "command": "prClaude.openTask",
           "when": "false"
         }
       ]
@@ -508,6 +522,87 @@
           },
           "default": {},
           "markdownDescription": "Contexto extra por repositório (nome do repo, sem o dono), somado às regras lidas da branch base. Use para o que não está em arquivo do próprio repo, como \"as regras de deploy estão no AGENTS.md do com.audax\". Aceita `${url}`, `${number}`, `${base}`, `${head}`."
+        },
+        "prClaude.taskLinks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "Liga o código da demanda que aparece no título ou na branch da PR (ex.: `ABC-123`) ao card no seu gestor de tarefas. Chave: o prefixo; valor: o modelo da URL, com `${code}` (`ABC-123`), `${prefix}` e `${number}`. Ex.: `{ \"ABC\": \"https://tracker.example.com/browse/${code}\" }`. Vazio não mostra nada."
+        },
+        "prClaude.taskApi": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "url",
+              "stage"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Endereço da consulta. Aceita ${code}, ${prefix}, ${number}, ${token} e ${env:NOME}."
+              },
+              "method": {
+                "type": "string",
+                "description": "Método HTTP. Padrão: POST se houver body, senão GET."
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "body": {
+                "description": "Corpo JSON da consulta, com as mesmas variáveis."
+              },
+              "stage": {
+                "type": "string",
+                "description": "Caminho da etapa na resposta, em pontos (ex.: issue.status.name)."
+              },
+              "title": {
+                "type": "string",
+                "description": "Caminho do título na resposta (opcional), mostrado na dica."
+              },
+              "stageLabels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Troca o valor cru da etapa por um rótulo."
+              },
+              "login": {
+                "type": "object",
+                "description": "Login antes da consulta, quando a API pede sessão. O token devolvido entra em ${token} e é renovado num 401/403.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "body": {},
+                  "token": {
+                    "type": "string",
+                    "description": "Caminho do token na resposta. Padrão: token."
+                  }
+                }
+              },
+              "envFile": {
+                "type": "string",
+                "description": "Arquivo .env de onde ler as variáveis ${env:NOME} que não estiverem no ambiente."
+              }
+            }
+          },
+          "markdownDescription": "Opcional: por prefixo de `prClaude.taskLinks`, como ler a etapa do card para mostrá-la ao lado do link (`ABC-123 · Em andamento`). Credencial nunca vai aqui: use `${env:NOME}`, lido do ambiente ou de `envFile`."
         }
       }
     },

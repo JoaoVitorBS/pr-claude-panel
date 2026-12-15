@@ -34,6 +34,7 @@
     meta: {},
     batch: {},
     rulesOpen: false,
+    taskStages: {},
   };
 
   const BATCH = {
@@ -442,6 +443,32 @@
     );
   }
 
+  function taskTip(task, found) {
+    if (found?.error) return `Abrir ${task.code} no navegador · etapa indisponível: ${found.error}`;
+    return found?.title ? `Abrir ${task.code} no navegador — ${found.title}` : `Abrir ${task.code} no navegador`;
+  }
+
+  function taskChip(task) {
+    const found = state.taskStages[task.code];
+    return h(
+      'a',
+      { class: 'task-link', href: task.url, 'data-task': task.code, title: taskTip(task, found), onClick: external(task.url) },
+      icon('link-external'),
+      h('span', { class: 'task-code' }, task.code),
+      found?.stage && h('span', { class: 'task-stage' }, `· ${found.stage}`),
+    );
+  }
+
+  function taskChips(pr) {
+    return (pr.tasks ?? []).map(taskChip);
+  }
+
+  function refreshTaskChips() {
+    for (const el of document.querySelectorAll('a.task-link[data-task]')) {
+      el.replaceWith(taskChip({ code: el.getAttribute('data-task'), url: el.getAttribute('href') }));
+    }
+  }
+
   function row(pr) {
     const people = [...pr.reviewers, ...pr.requested.filter((one) => !one.isTeam && !pr.reviewers.some((r) => r.login === one.login))].slice(0, 4);
     return h(
@@ -458,6 +485,8 @@
           'div',
           { class: 'sub' },
           h('span', {}, `#${pr.number} aberta `, time(pr.createdAt), ` por ${pr.author}`),
+          pr.tasks?.length > 0 && h('span', {}, '•'),
+          taskChips(pr),
           reviewSummary(pr) && h('span', {}, '•'),
           reviewSummary(pr),
           pr.hasConflict && h('span', {}, '•'),
@@ -2375,6 +2404,7 @@
       ),
       h('button', { class: 'btn xs invisible icon-only', title: 'Copiar o nome da branch', onClick: () => send('copy', { text: pr.head }) }, icon('copy')),
       h('span', { class: 'muted' }, '· aberta ', time(pr.createdAt), ' · atualizada ', time(pr.updatedAt)),
+      taskChips(pr),
     );
   }
 
@@ -3551,6 +3581,10 @@
         state.settings = message.settings;
         applyTheme();
         if (state.detail) renderDetail();
+        break;
+      case 'taskStages':
+        state.taskStages = { ...state.taskStages, ...message.stages };
+        refreshTaskChips();
         break;
       case 'notifications':
         state.notifications = { items: message.items, unread: message.unread, error: message.error };

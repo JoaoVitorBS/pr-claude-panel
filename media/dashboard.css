@@ -771,6 +771,28 @@ textarea {
   color: var(--fg-default);
 }
 
+.task-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.task-link .octicon {
+  width: 12px;
+  height: 12px;
+}
+
+.task-link .task-code {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.task-link .task-stage {
+  color: var(--fg-muted);
+}
+
 .claude-bar {
   display: flex;
   align-items: center;

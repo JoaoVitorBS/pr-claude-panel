@@ -2,5 +2,7 @@
 node_modules/**
 .github/**
 .gitignore
+test/**
+scripts/**
 images/*.png
 !images/icon.png

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- Testes automatizados (`npm test`, 121 casos) e CI no GitHub, que verifica a sintaxe, roda os testes e empacota a cada push.
+- O aviso de fim da revisão em lote conta só as PRs daquela rodada e volta a avisar quando a mesma PR é revisada de novo.
+- A limpeza de worktrees antigos apaga também pastas em caminho com acento no Windows.
+
 ## 1.6.1
 
 - Corrige o chat que só respondia "Terminou com erro": quando o Claude não acha a conversa anterior da PR (aberta noutra pasta), a extensão começa uma nova com o mesmo pedido e avisa no chat. A pasta passa a usar a letra do drive em minúscula, como o VS Code, para não perder a conversa ao retomar.

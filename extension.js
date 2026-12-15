@@ -6,6 +6,7 @@ const { Notifier } = require('./lib/notifications');
 const { registerTree } = require('./lib/tree');
 const { run } = require('./lib/process');
 const { Worktrees, worktreeRoot } = require('./lib/worktree');
+const { registerConnectors } = require('./lib/connectors');
 
 let worktrees;
 
@@ -49,6 +50,7 @@ function activate(context) {
   notifier.onReviewRequested = (items) => autoReview(items);
   setNotifier(notifier);
   notifier.start();
+  registerConnectors(context, { hub, notifier });
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.checkNotifications', () => notifier.poll()));
   registerTree(context, (url) => openDashboard(context, url), hub);
   context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: () => openDashboard(context) }));

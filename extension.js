@@ -1,7 +1,7 @@
 const vscode = require('vscode');
 
 const { config, sendToClaude, buildPrompt, gitApi, findRepositoryPath } = require('./lib/claude');
-const { openDashboard, setNotifier } = require('./lib/dashboard');
+const { openDashboard, setNotifier, createHub, disposeHub, autoReview } = require('./lib/dashboard');
 const { Notifier } = require('./lib/notifications');
 const { registerTree } = require('./lib/tree');
 const { run } = require('./lib/process');
@@ -39,13 +39,15 @@ function activate(context) {
     vscode.window.setStatusBarMessage(`Comando de review da PR #${pr.number} copiado`, 3000);
   });
 
+  const hub = createHub(context);
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.openDashboard', () => openDashboard(context)));
   const notifier = new Notifier(context);
   notifier.openPull = (url) => openDashboard(context, url);
+  notifier.onReviewRequested = (items) => autoReview(items);
   setNotifier(notifier);
   notifier.start();
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.checkNotifications', () => notifier.poll()));
-  registerTree(context, (url) => openDashboard(context, url));
+  registerTree(context, (url) => openDashboard(context, url), hub);
   context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: () => openDashboard(context) }));
 
   startReviewCounter(context);
@@ -148,6 +150,8 @@ function startReviewCounter(context) {
   context.subscriptions.push(vscode.commands.registerCommand('prClaude.refreshCounter', refresh));
 }
 
-function deactivate() {}
+function deactivate() {
+  disposeHub();
+}
 
 module.exports = { activate, deactivate };

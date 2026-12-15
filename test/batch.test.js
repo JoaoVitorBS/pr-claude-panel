@@ -167,7 +167,7 @@ test('guarda veredito, custo e tempo e registra o head revisado', async () => {
   assert.equal(item.ms, 1234);
   assert.equal(item.seen, false);
   assert.equal(item.rules, 3, 'dois arquivos de regra e as ADRs');
-  assert.deepEqual(recorded, [{ url: 'https://github.com/o/r/pull/7', oid: 'sha7', verdict: 'requestChanges' }]);
+  assert.deepEqual(recorded, [{ url: 'https://github.com/o/r/pull/7', oid: 'sha7', verdict: 'requestChanges', cost: 0.42, title: 'PR 7' }]);
   batch.markSeen('https://github.com/o/r/pull/7');
   assert.equal(item.seen, true);
 });

@@ -2784,6 +2784,8 @@
       chat.live = history.live;
       chat.sessionId = history.sessionId;
       chat.cwd = history.cwd;
+      chat.readOnly = history.readOnly;
+      chat.worktree = history.worktree;
       chat.loaded = true;
     } catch (error) {
       toast(`Falha ao carregar o chat: ${error.message}`, 'bad');
@@ -3502,6 +3504,7 @@
         icon('sparkle-fill', 'claude-icon'),
         h('strong', {}, 'Claude'),
         pr && h('span', { class: 'muted', title: pr.title }, `${pr.repo} #${pr.number}`),
+        chat.readOnly && h('span', { class: 'pill-badge attention', title: 'Revisão só leitura: o Claude não pode editar arquivos, commitar, trocar de branch, dar push nem comentar, aprovar ou fazer merge no GitHub. A próxima pergunta livre volta ao modo normal.' }, icon('lock'), 'Só leitura'),
         h('span', { style: { flex: '1' } }),
         chat.sessionId && h('button', { class: 'btn xs invisible icon-only', title: 'Continuar esta conversa num terminal', onClick: () => pr && send('chatTerminal', { url, pr: prRef(pr) }) }, icon('terminal')),
         h(
@@ -3528,6 +3531,7 @@
         h('button', { class: 'btn xs invisible icon-only', title: 'Fechar o chat', onClick: () => toggleChat(false) }, icon('x')),
       ),
       (chat.info?.cwd ?? chat.cwd) && h('div', { class: 'chat-cwd', title: chat.info?.cwd ?? chat.cwd }, icon('file-directory'), ` ${chat.info?.cwd ?? chat.cwd}`),
+      chat.worktree && h('div', { class: 'chat-cwd', title: `Código da PR no head, num worktree temporário: ${chat.worktree}` }, icon('git-branch'), ` PR no head: ${chat.worktree}`),
       rulesView(chat),
       chatScroll,
       h(
@@ -3683,6 +3687,8 @@
         h('div', { class: 'field' }, h('label', {}, 'Ao clicar numa ação do Claude'), select([['confirm', 'Mostrar o pedido para eu editar'], ['direct', 'Enviar direto']], draft.claudeConfirm === false ? 'direct' : 'confirm', (value) => (draft.claudeConfirm = value === 'confirm'))),
         h('div', { class: 'field' }, h('label', {}, 'Onde o Claude abre'), select([['chat', 'Chat aqui no painel'], ['panel', 'Painel do Claude Code'], ['terminal', 'Terminal na pasta do repositório']], draft.claudeTarget ?? 'chat', (value) => (draft.claudeTarget = value))),
         h('div', { class: 'field' }, h('label', {}, 'Modelo do chat'), h('input', { type: 'text', value: draft.chatModel ?? '', placeholder: 'padrão do seu Claude Code (ex.: opus, sonnet)', onInput: (event) => (draft.chatModel = event.target.value.trim()) })),
+        h('div', { class: 'field' }, h('label', {}, 'Revisão do Claude'), select([['readonly', 'Só leitura (não edita, não commita, não publica)'], ['full', 'Mesmas permissões do chat']], draft.readOnlyReview === false ? 'full' : 'readonly', (value) => (draft.readOnlyReview = value === 'readonly'))),
+        h('div', { class: 'field' }, h('label', {}, 'Código lido na revisão'), select([['worktree', 'Head da PR, num worktree temporário'], ['local', 'Cópia local como está']], draft.reviewInWorktree === false ? 'local' : 'worktree', (value) => (draft.reviewInWorktree = value === 'worktree'))),
         h('div', { class: 'field' }, h('label', {}, 'Permissões do chat'), select([['auto', 'Auto (roda o que for seguro sem perguntar)'], ['default', 'Perguntar antes'], ['acceptEdits', 'Aceitar edições sem perguntar'], ['plan', 'Só planejar (não altera nada)']], draft.chatPermissionMode ?? 'auto', (value) => (draft.chatPermissionMode = value))),
       ),
       h('div', { class: 'field' }, h('label', {}, 'Comando de review por repositório'), h('small', {}, 'Nome do repositório (sem o dono) → comando. "*" vale para os demais.')),
@@ -3823,6 +3829,13 @@
         const chat = chatFor(message.url);
         chat.items[message.index] = message.item;
         if (message.item.role === 'assistant' || message.item.role === 'result') chat.live = '';
+        if (message.url === state.selected) renderChat();
+        break;
+      }
+      case 'chatState': {
+        const chat = chatFor(message.url);
+        chat.readOnly = message.readOnly;
+        chat.worktree = message.worktree;
         if (message.url === state.selected) renderChat();
         break;
       }

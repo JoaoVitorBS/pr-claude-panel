@@ -5,6 +5,9 @@ const { openDashboard, setNotifier, createHub, disposeHub, autoReview } = requir
 const { Notifier } = require('./lib/notifications');
 const { registerTree } = require('./lib/tree');
 const { run } = require('./lib/process');
+const { Worktrees, worktreeRoot } = require('./lib/worktree');
+
+let worktrees;
 
 const PR_URL = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/i;
 
@@ -51,6 +54,9 @@ function activate(context) {
   context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: () => openDashboard(context) }));
 
   startReviewCounter(context);
+
+  worktrees = new Worktrees(worktreeRoot(context));
+  worktrees.sweep();
 }
 
 async function resolvePullRequest(node) {
@@ -152,6 +158,7 @@ function startReviewCounter(context) {
 
 function deactivate() {
   disposeHub();
+  return worktrees?.sweep();
 }
 
 module.exports = { activate, deactivate };

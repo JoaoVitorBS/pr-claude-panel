@@ -7,7 +7,7 @@
   const ENGINES = ['claude', 'codex'];
   const NAMES = { claude: 'Claude', codex: 'Codex' };
   const ORIGIN = { both: 'Claude e Codex', claude: 'só Claude', codex: 'só Codex' };
-  const RANK = { alta: 3, média: 2, baixa: 1 };
+  const RANK = { crítica: 4, alta: 3, média: 2, baixa: 1 };
   const VERDICT = /\n*\s*Veredito:\s*\**\s*(APROVAR|PEDIR MUDAN[ÇC]AS|COMENTAR)\**\.?\s*$/i;
   const WORD = { approve: 'APROVAR', requestChanges: 'PEDIR MUDANÇAS', comment: 'COMENTAR' };
   const LABEL = { approve: 'aprovar', requestChanges: 'pedir mudanças', comment: 'só comentar' };

@@ -41,7 +41,7 @@ test('parseFindings tira o bloco, mantém o veredito, normaliza os campos e desc
 });
 
 test('parseFindings aceita file no lugar de path, barra invertida e severidade desconhecida vira média', () => {
-  const parsed = F.parseFindings('```achados\n[{"file":"src\\\\app.ts","line":"7","severity":"crítica","body":" x "}]\n```');
+  const parsed = F.parseFindings('```achados\n[{"file":"src\\\\app.ts","line":"7","severity":"bloqueante","body":" x "}]\n```');
   assert.deepEqual(parsed.findings, [{ path: 'src/app.ts', line: 7, side: 'RIGHT', severity: 'média', body: 'x' }]);
 });
 

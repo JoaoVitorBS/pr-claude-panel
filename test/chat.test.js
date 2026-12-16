@@ -313,3 +313,36 @@ test('o histórico guardado corta o resultado longo de ferramenta', async () => 
   assert.ok(stored.length < 2100 && stored.endsWith('caracteres cortados)'), 'salvo, até 2000');
   assert.ok(path.isAbsolute(storage));
 });
+
+test('depois de uma revisão fora do formato, a sessão pede a consolidação e só fica livre no fim, somando custo e tempo', async () => {
+  const { session } = setup();
+  await session.send('/code-review https://github.com/o/r/pull/1', { review: true, wrapUp: true });
+  const child = spawned.at(-1);
+  child.say({ type: 'assistant', message: { content: [{ type: 'text', text: '10 findings, most severe first' }] } }, result({ total_cost_usd: 1, duration_ms: 1000 }));
+  await waitFor(() => child.written.length === 2);
+  assert.equal(session.busy, true);
+  assert.match(child.written[1].message.content, /## Veredito/);
+  assert.equal(session.items.filter((item) => item.auto).length, 1);
+  const final = '## Veredito: PEDIR MUDANÇAS\nporque sim\n\n## Achados por severidade\n| Severidade | Onde | O que está errado | Regra |\n\n```achados\n[]\n```\nVeredito: PEDIR MUDANÇAS';
+  child.say({ type: 'assistant', message: { content: [{ type: 'text', text: final }] } }, result({ total_cost_usd: 1.5, duration_ms: 500, result: final }));
+  await waitFor(() => session.busy === false);
+  assert.equal(child.written.length, 2);
+  assert.equal(session.lastResult.cost, 1.5);
+  assert.equal(session.lastResult.ms, 1500);
+});
+
+test('revisão que já sai no formato do painel não pede consolidação, nem pergunta livre', async () => {
+  const { session } = setup();
+  const ready = '## Veredito: APROVAR\nok\n\n## Achados por severidade\n| Severidade | Onde | O que está errado | Regra |\n\n```achados\n[]\n```\nVeredito: APROVAR';
+  await session.send('/code-review x', { review: true, wrapUp: true });
+  let child = spawned.at(-1);
+  child.say({ type: 'assistant', message: { content: [{ type: 'text', text: ready }] } }, result());
+  await waitFor(() => session.busy === false);
+  assert.equal(child.written.filter((one) => one.type === 'user').length, 1);
+  await session.send('e agora?');
+  child = spawned.at(-1);
+  child.say({ type: 'assistant', message: { content: [{ type: 'text', text: 'resposta livre' }] } }, result());
+  await waitFor(() => session.busy === false);
+  assert.equal(child.written.filter((one) => one.type === 'user').length >= 1, true);
+  assert.equal(session.items.filter((item) => item.auto).length, 0);
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2
+
+- Consolidação da revisão (`prClaude.reviewWrapUp`, ligada): quando a skill de review responde no formato dela (ex.: "10 findings" em inglês), o Claude fecha na mesma conversa, em pt-BR, com o veredito e o porquê, a tabela de achados por severidade (crítica, alta, média, baixa) com a regra do repositório que cada um contraria, as regras e ADRs que ele abriu de fato e o bloco de achados de linha. Achado crítico ou alto leva a pedir mudanças.
+- Severidade crítica nos achados; a faixa de publicar mostra a contagem por severidade.
+- O contexto lista as ADRs cujo nome casa com os arquivos alterados, para o Claude começar por elas.
+
 ## 1.7.0
 
 Codex

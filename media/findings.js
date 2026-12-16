@@ -5,7 +5,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const FENCE = /```[ \t]*achados[ \t]*\r?\n([\s\S]*?)\r?\n?[ \t]*```[ \t]*/gi;
   const OPEN_FENCE = /```[ \t]*achados\b/i;
-  const SEVERITY = { alta: 'alta', high: 'alta', média: 'média', media: 'média', medium: 'média', baixa: 'baixa', low: 'baixa' };
+  const SEVERITY = { 'crítica': 'crítica', critica: 'crítica', critical: 'crítica', alta: 'alta', high: 'alta', média: 'média', media: 'média', medium: 'média', baixa: 'baixa', low: 'baixa' };
   const EVENTS = { approve: 'APPROVE', requestChanges: 'REQUEST_CHANGES', comment: 'COMMENT' };
   const ORIGINS = ['both', 'claude', 'codex'];
 

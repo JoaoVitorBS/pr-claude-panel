@@ -2,7 +2,7 @@
   "name": "pr-claude-panel",
   "displayName": "PR Panel for Claude Code",
   "description": "GitHub pull requests in a GitHub-style panel with Claude Code built in: review, chat, checks, diff, merge. Interface in Portuguese (pt-BR).",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "publisher": "joaovitorbs",
   "author": {
     "name": "João Vitor Siqueira",
@@ -946,6 +946,11 @@
             ]
           },
           "markdownDescription": "Filtros salvos da lista do painel, escolhidos pelo seletor **Filtros salvos** no cabeçalho. Cada item tem `name`, `filters` (autores, labels, tamanho `S`/`M`/`L`, CI `red`/`yellow`/`green`/`none`, `olderThan` em dias, `blockingMe`, `waitingAuthor`, `noReviewer`) e `sort`."
+        },
+        "prClaude.reviewWrapUp": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Depois de uma revisão (Revisar, lote, Revisar só o novo), quando a skill responde no formato dela, o Claude consolida na mesma conversa: veredito com o porquê, tabela de achados por severidade (crítica, alta, média, baixa) com a regra do repositório que cada um contraria, as regras e ADRs que ele abriu de fato e o bloco de achados de linha. Custa uma resposta a mais."
         }
       }
     },

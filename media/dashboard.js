@@ -2957,11 +2957,13 @@
     if (!text || !pr) return undefined;
     const suggested = verdictOf(text);
     const decide = suggested ?? 'comment';
-    const count = Findings.parseFindings(text).findings?.length;
+    const found = Findings.parseFindings(text).findings ?? [];
+    const count = found.length;
+    const bySeverity = ['crítica', 'alta', 'média', 'baixa'].map((level) => [level, found.filter((one) => one.severity === level).length]).filter(([, n]) => n);
     return h(
       'div',
       { class: 'publish-bar' },
-      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` ${Consensus.author(chat.items)} sugere ${DECISION[suggested].short}` : ' Publicar no GitHub', count ? ` · ${plural(count, 'achado na linha', 'achados na linha')}` : ''),
+      h('span', { class: 'muted' }, icon('git-pull-request'), suggested ? ` ${Consensus.author(chat.items)} sugere ${DECISION[suggested].short}` : ' Publicar no GitHub', count ? ` · ${plural(count, 'achado na linha', 'achados na linha')}` : '', bySeverity.length ? ` (${bySeverity.map(([level, n]) => `${n} ${level}`).join(', ')})` : ''),
       h('span', { style: { flex: '1' } }),
       h('button', { class: 'btn xs', title: 'Publica a resposta como review de comentário, sem aprovar nem pedir mudanças', onClick: () => publishReview(pr, text, 'comment') }, icon('comment'), 'Só comentar'),
       h(
@@ -2977,7 +2979,7 @@
     return `${count} ${count === 1 ? one : many}`;
   }
 
-  const SEVERITY_TONE = { alta: 'danger', média: 'attention', baixa: '' };
+  const SEVERITY_TONE = { crítica: 'danger', alta: 'danger', média: 'attention', baixa: '' };
 
   function findingPlace(finding) {
     return `${finding.path}:${finding.line}${finding.side === 'LEFT' ? ' (linha removida)' : ''}`;
@@ -3181,6 +3183,7 @@
   function chatItemView(item, url) {
     switch (item.role) {
       case 'user':
+        if (item.auto) return h('div', { class: 'chat-note', title: item.text }, icon('checklist'), ' Consolidando: veredito, achados por severidade e regras do repositório conferidas');
         return h('div', { class: 'chat-user' }, md(item.text));
       case 'assistant':
         return assistantItem(item.text);
@@ -3469,6 +3472,7 @@
           { class: 'rules-list' },
           rules.groups.map((group) => h('div', {}, h('strong', {}, group.label), h('ul', {}, group.files.map((file) => h('li', {}, h('code', {}, file)))))),
           rules.adrs > 0 && h('div', {}, h('strong', {}, 'Decisões de arquitetura'), h('p', {}, `${rules.adrs} ADRs em `, h('code', {}, `${rules.adrDir}/`), '; o Claude lê as que tocam os arquivos alterados.')),
+          rules.adrMatches?.length > 0 && h('div', {}, h('strong', {}, 'ADRs ligadas aos arquivos alterados'), h('ul', {}, rules.adrMatches.map((file) => h('li', {}, h('code', {}, file))))),
           rules.extra && h('div', {}, h('strong', {}, 'Contexto extra'), h('p', {}, 'Texto de prClaude.repoContext para este repositório.')),
           !rules.local && h('p', { class: 'fg-attention' }, 'Sem clone local: o Claude lê as regras e o código pelo gh.'),
         ),

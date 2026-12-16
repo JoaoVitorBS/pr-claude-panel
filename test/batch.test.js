@@ -178,7 +178,7 @@ test('o pedido vai como revisão só leitura e o resultado da revisão anterior 
   batch.start(prs(1));
   await waitFor(() => finished(batch));
   const [sent] = sessions.get('https://github.com/o/r/pull/1').sent;
-  assert.deepEqual(sent.options, { review: true, worktree: undefined });
+  assert.deepEqual(sent.options, { review: true, worktree: undefined, wrapUp: true });
   assert.equal(batch.items.get('https://github.com/o/r/pull/1').status, 'failed');
 });
 
